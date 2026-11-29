@@ -6,7 +6,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: linear-gradient(160deg, #2b1e3a, #402a52); color: #f3e8ff; padding: 16px; text-align: center; }
   .frame { position: relative; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; overflow: hidden; }
-  img { width: 100%; display: block; opacity: 0; transform: scale(.96); transition: opacity .8s ease, transform .8s ease; }
+  img { width: 100%; display: block; object-fit: cover; object-position: top center; height: 104%; opacity: 0; transform: scale(.96); transition: opacity .8s ease, transform .8s ease; }
   img.drawn { opacity: 1; transform: scale(1); animation: float 3.2s ease-in-out infinite; }
   @keyframes float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-8px) } }
   .pending { padding: 46px 10px; font-size: 13px; color: #cdb2e8; }
@@ -26,10 +26,11 @@
   const p = new URLSearchParams(location.search);
   const name = p.get('n') || 'you';
   const prompt = p.get('p') || 'a cute picture';
+  const seed = p.get('s') || '707';
   document.getElementById('who').textContent = name;
   const img = document.getElementById('pic');
   img.src = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt)
-    + '?width=768&height=896&nologo=true';
+    + '?width=768&height=896&nologo=true&seed=' + encodeURIComponent(seed);
   img.onload = () => {
     img.classList.add('drawn');
     document.getElementById('pending').style.display = 'none';
@@ -39,7 +40,8 @@
   };
   img.onerror = () => {
     document.getElementById('pending').innerHTML =
-      '😵 the picture service is taking too long — try "i miss ' + name.toLowerCase() + '" again in a bit';
+      '😵 the picture service is taking too long (it allows one picture every ~45 seconds) — try "i miss '
+      + name.toLowerCase() + '" again in a minute';
   };
 </script>
 </body>
