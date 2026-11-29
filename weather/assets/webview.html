@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: #0f172a; color: #e2e8f0; padding: 14px; }
+  .city { font-size: 14px; font-weight: 600; }
+  .now { display: flex; align-items: center; gap: 12px; margin: 10px 0 2px; }
+  .icon { font-size: 38px; line-height: 1; }
+  .temp { font-size: 32px; font-weight: 700; }
+  .desc { font-size: 12px; color: #94a3b8; }
+  .meta { font-size: 11px; color: #64748b; margin-top: 6px; }
+  h4 { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #64748b; margin: 14px 0 6px; }
+  .row { display: flex; gap: 6px; }
+  .day { flex: 1; background: #1e293b; border-radius: 10px; padding: 8px 2px; text-align: center; font-size: 10px; }
+  .day .d { color: #94a3b8; }
+  .day .i { font-size: 16px; margin: 4px 0; }
+  .day .t { font-weight: 600; font-size: 11px; }
+  .day .p { color: #7dd3fc; font-size: 9px; margin-top: 2px; }
+</style>
+</head>
+<body>
+<div id="app">Loading…</div>
+<script>
+const WMO = {
+  0: ["Clear sky", "☀️"], 1: ["Mainly clear", "🌤️"], 2: ["Partly cloudy", "⛅"], 3: ["Overcast", "☁️"],
+  45: ["Fog", "🌫️"], 48: ["Rime fog", "🌫️"], 51: ["Light drizzle", "🌦️"], 53: ["Drizzle", "🌦️"],
+  55: ["Dense drizzle", "🌦️"], 56: ["Freezing drizzle", "🌧️"], 57: ["Heavy freezing drizzle", "🌧️"],
+  61: ["Light rain", "🌦️"], 63: ["Rain", "🌧️"], 65: ["Heavy rain", "🌧️"], 66: ["Freezing rain", "🌧️"],
+  67: ["Heavy freezing rain", "🌧️"], 71: ["Light snow", "🌨️"], 73: ["Snow", "🌨️"], 75: ["Heavy snow", "❄️"],
+  77: ["Snow grains", "❄️"], 80: ["Light showers", "🌦️"], 81: ["Showers", "🌧️"], 82: ["Violent showers", "⛈️"],
+  85: ["Snow showers", "🌨️"], 86: ["Heavy snow showers", "❄️"], 95: ["Thunderstorm", "⛈️"],
+  96: ["Thunderstorm with hail", "⛈️"], 99: ["Thunderstorm with heavy hail", "⛈️"]
+};
+const raw = new URLSearchParams(location.search).get('d');
+const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), c => c.charCodeAt(0))));
+const ic = c => (WMO[c] || ['', '🌡️'])[1];
+const ds = c => (WMO[c] || ['Weather'])[0];
+const rows = d.daily.map((x, i) => {
+  const day = i === 0 ? 'Today' : new Date(x.d + 'T12:00').toLocaleDateString('en', { weekday: 'short' });
+  return '<div class="day"><div class="d">' + day + '</div><div class="i">' + ic(x.code) +
+    '</div><div class="t">' + x.max + '°/' + x.min + '°</div>' +
+    (x.pop >= 30 ? '<div class="p">💧' + x.pop + '%</div>' : '<div class="p">&nbsp;</div>') + '</div>';
+}).join('');
+document.getElementById('app').innerHTML =
+  '<div class="city">' + d.name + ' · ' + d.tz + '</div>' +
+  '<div class="now"><div class="icon">' + ic(d.cur.code) + '</div><div>' +
+  '<div class="temp">' + d.cur.temp + '°C</div><div class="desc">' + ds(d.cur.code) + '</div></div></div>' +
+  '<div class="meta">Feels like ' + d.cur.feels + '°C · Humidity ' + d.cur.hum + '% · Wind ' + d.cur.wind + ' km/h</div>' +
+  '<h4>Next 5 days</h4><div class="row">' + rows + '</div>';
+</script>
+</body>
+</html>

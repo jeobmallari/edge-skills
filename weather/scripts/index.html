@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"></head>
+<body>
+<script>
+const WMO = {
+  0: ["Clear sky", "☀️"], 1: ["Mainly clear", "🌤️"], 2: ["Partly cloudy", "⛅"], 3: ["Overcast", "☁️"],
+  45: ["Fog", "🌫️"], 48: ["Rime fog", "🌫️"], 51: ["Light drizzle", "🌦️"], 53: ["Drizzle", "🌦️"],
+  55: ["Dense drizzle", "🌦️"], 56: ["Freezing drizzle", "🌧️"], 57: ["Heavy freezing drizzle", "🌧️"],
+  61: ["Light rain", "🌦️"], 63: ["Rain", "🌧️"], 65: ["Heavy rain", "🌧️"], 66: ["Freezing rain", "🌧️"],
+  67: ["Heavy freezing rain", "🌧️"], 71: ["Light snow", "🌨️"], 73: ["Snow", "🌨️"], 75: ["Heavy snow", "❄️"],
+  77: ["Snow grains", "❄️"], 80: ["Light showers", "🌦️"], 81: ["Showers", "🌧️"], 82: ["Violent showers", "⛈️"],
+  85: ["Snow showers", "🌨️"], 86: ["Heavy snow showers", "❄️"], 95: ["Thunderstorm", "⛈️"],
+  96: ["Thunderstorm with hail", "⛈️"], 99: ["Thunderstorm with heavy hail", "⛈️"]
+};
+
+window['ai_edge_gallery_get_result'] = async (data) => {
+  try {
+    const { city } = JSON.parse(data);
+    const name = (city || 'Manila').trim();
+
+    const g = await (await fetch(
+      'https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(name) +
+      '&count=1&language=en&format=json'
+    )).json();
+    if (!g.results || !g.results.length) return JSON.stringify({ error: 'City not found: ' + name });
+    const loc = g.results[0];
+
+    const q = new URLSearchParams({
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      current: 'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m',
+      hourly: 'temperature_2m,precipitation_probability',
+      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+      timezone: 'auto',
+      forecast_days: '6'
+    });
+    const f = await (await fetch('https://api.open-meteo.com/v1/forecast?' + q)).json();
+
+    const now = new Date();
+    let start = f.hourly.time.findIndex(t => new Date(t) >= now);
+    if (start < 0) start = 0;
+    const hourly = f.hourly.time.slice(start, start + 24).map((t, i) => ({
+      h: t.slice(11, 16),
+      temp: Math.round(f.hourly.temperature_2m[start + i]),
+      pop: f.hourly.precipitation_probability[start + i]
+    }));
+
+    const payload = {
+      name: [loc.name, loc.admin1, loc.country].filter(Boolean).join(', '),
+      tz: f.timezone,
+      cur: {
+        code: f.current.weather_code,
+        temp: Math.round(f.current.temperature_2m),
+        feels: Math.round(f.current.apparent_temperature),
+        hum: f.current.relative_humidity_2m,
+        wind: Math.round(f.current.wind_speed_10m)
+      },
+      hourly,
+      daily: f.daily.time.map((t, i) => ({
+        d: t,
+        code: f.daily.weather_code[i],
+        max: Math.round(f.daily.temperature_2m_max[i]),
+        min: Math.round(f.daily.temperature_2m_min[i]),
+        pop: f.daily.precipitation_probability_max[i]
+      })).slice(1, 6)
+    };
+    const b64 = btoa(String.fromCharCode.apply(null, new TextEncoder().encode(JSON.stringify(payload))));
+    return JSON.stringify({
+      result: (WMO[payload.cur.code] || ['Weather'])[0] + ' in ' + payload.name + ': ' +
+        payload.cur.temp + '°C, feels like ' + payload.cur.feels + '°C, humidity ' + payload.cur.hum + '%. Forecast card attached.',
+      webview: { url: 'assets/webview.html?d=' + b64, aspectRatio: 1.15 }
+    });
+  } catch (e) {
+    console.error(e);
+    return JSON.stringify({ error: 'Weather lookup failed: ' + e.message });
+  }
+};
+</script>
+</body>
+</html>
