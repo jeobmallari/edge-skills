@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: linear-gradient(160deg, #2b1e3a, #402a52); color: #f3e8ff; padding: 16px; text-align: center; }
+  .frame { position: relative; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; overflow: hidden; }
+  img { width: 100%; display: block; opacity: 0; transform: scale(.96); transition: opacity .8s ease, transform .8s ease; }
+  img.drawn { opacity: 1; transform: scale(1); animation: float 3.2s ease-in-out infinite; }
+  @keyframes float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-8px) } }
+  .pending { padding: 46px 10px; font-size: 13px; color: #cdb2e8; }
+  .pending .spark { font-size: 30px; display: block; margin-bottom: 8px; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: .4 } 50% { opacity: 1 } }
+  .cap { font-size: 12px; color: #e8d5ff; margin-top: 12px; font-style: italic; opacity: 0; transition: opacity .8s ease .3s; }
+  .cap.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="pending" id="pending"><span class="spark">✨</span>drawing something for <b id="who"></b>…</div>
+  <img id="pic" alt="">
+</div>
+<div class="cap" id="cap"></div>
+<script>
+  const p = new URLSearchParams(location.search);
+  const name = p.get('n') || 'you';
+  const prompt = p.get('p') || 'a cute picture';
+  document.getElementById('who').textContent = name;
+  const img = document.getElementById('pic');
+  img.src = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt)
+    + '?width=768&height=896&nologo=true';
+  img.onload = () => {
+    img.classList.add('drawn');
+    document.getElementById('pending').style.display = 'none';
+    const cap = document.getElementById('cap');
+    cap.textContent = name + (Math.random() < 0.5 ? ' waving back at you ♪' : ' sending you a little heart 🤍');
+    cap.classList.add('show');
+  };
+  img.onerror = () => {
+    document.getElementById('pending').innerHTML =
+      '😵 the picture service is taking too long — try "i miss ' + name.toLowerCase() + '" again in a bit';
+  };
+</script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: linear-gradient(160deg, #1e1426 0%, #2a1a35 55%, #3d2440 100%); color: #f5eefa; padding: 22px; min-height: 100%; box-sizing: border-box; }
+  .couple { font-size: 16px; font-weight: 700; text-align: center; letter-spacing: .04em; }
+  .rings { text-align: center; font-size: 22px; margin: 4px 0 10px; }
+  .grid { display: flex; justify-content: center; gap: 10px; }
+  .cell { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 10px 6px; text-align: center; flex: 1; max-width: 84px; }
+  .num { font-size: 26px; font-weight: 800; color: #ffd9f2; }
+  .lbl { font-size: 9px; text-transform: uppercase; letter-spacing: .1em; color: #c9a8d8; margin-top: 3px; }
+  .line { text-align: center; font-size: 12px; color: #e6c8f5; margin-top: 14px; font-style: italic; }
+  .bar { height: 6px; background: rgba(255,255,255,.1); border-radius: 3px; margin-top: 16px; overflow: hidden; }
+  .fill { height: 100%; background: linear-gradient(90deg, #ff8fc8, #ffd166); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="couple" id="couple"></div>
+<div class="rings">💍</div>
+<div class="grid">
+  <div class="cell"><div class="num" id="d">–</div><div class="lbl">days</div></div>
+  <div class="cell"><div class="num" id="h">–</div><div class="lbl">hours</div></div>
+  <div class="cell"><div class="num" id="m">–</div><div class="lbl">mins</div></div>
+  <div class="cell"><div class="num" id="s">–</div><div class="lbl">secs</div></div>
+</div>
+<div class="line" id="line"></div>
+<div class="bar"><div class="fill" id="fill"></div></div>
+<script>
+  const TARGET = new Date('2027-07-07T00:00:00+08:00');
+  const HORIZON = new Date('2026-11-29T00:00:00+08:00');
+  const TOTAL = TARGET - HORIZON;
+  const LINES = [
+    'days until you officially get to call each other yours, forever',
+    'left until the wedding of the year — and you two ARE the year',
+    'to go until the "i do" (both of you, no takebacks)',
+    'until Hetsu has to wear a suit and stop slacking off',
+    'left — this countdown is the real final boss 💍'
+  ];
+  document.getElementById('couple').textContent =
+    new URLSearchParams(location.search).get('c') || 'Hetsu & Diane';
+  document.getElementById('line').textContent =
+    LINES[Math.floor(Math.random() * LINES.length)];
+  function tick() {
+    let ms = TARGET - Date.now();
+    if (ms < 0) ms = 0;
+    document.getElementById('d').textContent = Math.floor(ms / 86400000);
+    document.getElementById('h').textContent = String(Math.floor(ms % 86400000 / 3600000)).padStart(2, '0');
+    document.getElementById('m').textContent = String(Math.floor(ms % 3600000 / 60000)).padStart(2, '0');
+    document.getElementById('s').textContent = String(Math.floor(ms % 60000 / 1000)).padStart(2, '0');
+    document.getElementById('fill').style.width =
+      Math.min(100, Math.max(0, ((Date.now() - HORIZON) / TOTAL) * 100)) + '%';
+    if (ms === 0) document.getElementById('line').textContent = 'IT. IS. TODAY. 💍';
+  }
+  tick();
+  setInterval(tick, 1000);
+</script>
+</body>
+</html>

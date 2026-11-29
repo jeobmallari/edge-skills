@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"></head>
+<body>
+<script>
+window['ai_edge_gallery_get_result'] = async (data) => {
+  try {
+    const { series } = JSON.parse(data);
+    const q = (series || '').trim();
+    if (!q) return JSON.stringify({ error: 'No series name given.' });
+
+    const gql = 'query Q($s: String) { Page(page: 1, perPage: 3) { media(search: $s, type: MANGA, sort: POPULARITY_DESC) { id title { romaji english } status chapters startDate { year month day } coverImage { large } } } }';
+    const r = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: gql, variables: { s: q } })
+    });
+    const j = await r.json();
+    if (j.errors && !j.data) return JSON.stringify({ error: 'AniList lookup failed: ' + j.errors[0].message });
+    const list = (j.data && j.data.Page && j.data.Page.media) || [];
+    if (!list.length) return JSON.stringify({ error: 'No manga found for "' + q + '".' });
+    const pick = list.find(m => {
+      const t = (m.title.english || m.title.romaji || '').toLowerCase();
+      return t.startsWith(q.toLowerCase());
+    }) || list[0];
+
+    const payload = {
+      title: pick.title.english || pick.title.romaji || q,
+      alt: pick.title.english ? pick.title.romaji : null,
+      status: pick.status,
+      chapters: pick.chapters,
+      start: pick.startDate ? (pick.startDate.year + (pick.startDate.month ? '-' + String(pick.startDate.month).padStart(2, '0') : '')) : null,
+      cover: pick.coverImage ? pick.coverImage.large : null
+    };
+    const b64 = btoa(String.fromCharCode.apply(null, new TextEncoder().encode(JSON.stringify(payload))));
+    const statusTxt = payload.status === 'RELEASING' ? 'still releasing'
+      : payload.status === 'FINISHED' ? 'finished' : (payload.status || 'status unknown');
+    const chTxt = payload.chapters ? payload.chapters + ' chapters out so far' : 'chapter count not tracked yet';
+    return JSON.stringify({
+      result: payload.title + ' is ' + statusTxt + ' (' + chTxt + ').' + (payload.start ? ' Started ' + payload.start + '.' : ''),
+      webview: { url: 'webview.html?d=' + b64, aspectRatio: 1.5 }
+    });
+  } catch (e) {
+    console.error(e);
+    return JSON.stringify({ error: 'Manga lookup failed: ' + e.message });
+  }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"></head>
+<body>
+<script>
+window['ai_edge_gallery_get_result'] = async (data) => {
+  try {
+    const { couple } = JSON.parse(data);
+    const name = (couple || 'Hetsu & Diane').trim();
+    return JSON.stringify({
+      result: 'Countdown card for ' + name + ' attached — it ticks live. 💍',
+      webview: { url: 'webview.html?c=' + encodeURIComponent(name), aspectRatio: 1.4 }
+    });
+  } catch (e) {
+    console.error(e);
+    return JSON.stringify({ error: 'Countdown failed: ' + e.message });
+  }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"></head>
+<body>
+<script>
+const POSES = [
+  'waving hello at the viewer',
+  'blowing a big kiss',
+  'hugging a giant glowing heart',
+  'doing a peace sign and winking',
+  'jumping up with pure joy',
+  'sitting happily with arms around her knees',
+  'holding a small heart above her head'
+];
+window['ai_edge_gallery_get_result'] = async (data) => {
+  try {
+    const { who } = JSON.parse(data);
+    const w = String(who || 'diane').toLowerCase().includes('herm') ? 'herma' : 'diane';
+    const pose = POSES[Math.floor(Math.random() * POSES.length)];
+    const prompt = w === 'diane'
+      ? 'cute chibi anime illustration of a happy young bride in a white wedding dress, ' + pose + ', soft pastel background with little floating hearts, warm golden lighting, kawaii digital art, full body'
+      : 'cute chibi kawaii robot girl assistant with a small heart emblem on her chest, sparkling glow and tiny stars around her, ' + pose + ', pastel gradient background, adorable digital art, full body';
+    const label = w === 'diane' ? 'Diane' : 'Herma';
+    return JSON.stringify({
+      result: '✍️ drawing a little picture of ' + label + ' ' + pose + ' — it takes about 10 seconds, the card will fill in on its own.',
+      webview: {
+        url: 'webview.html?n=' + encodeURIComponent(label) + '&p=' + encodeURIComponent(prompt),
+        aspectRatio: 1.15
+      }
+    });
+  } catch (e) {
+    console.error(e);
+    return JSON.stringify({ error: 'Picture failed: ' + e.message });
+  }
+};
+</script>
+</body>
+</html>

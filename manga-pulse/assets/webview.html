@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: linear-gradient(150deg, #17202e, #1f2c40); color: #eef4ff; padding: 16px; }
+  .top { display: flex; gap: 14px; }
+  img { width: 96px; height: auto; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.4); }
+  .info { flex: 1; min-width: 0; }
+  .title { font-size: 17px; font-weight: 700; line-height: 1.25; }
+  .alt { font-size: 11px; color: #93a5c4; margin-top: 2px; }
+  .badge { display: inline-block; margin-top: 8px; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px; }
+  .rel { background: #12351f; color: #7ef29f; border: 1px solid #2e7d4f; }
+  .fin { background: #2a2f3a; color: #aab6cc; border: 1px solid #444d60; }
+  .meta { font-size: 12px; color: #b8c6e0; margin-top: 10px; line-height: 1.6; }
+  .foot { font-size: 10px; color: #6c7a95; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div id="app">Loading…</div>
+<script>
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const raw = new URLSearchParams(location.search).get('d');
+  const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), c => c.charCodeAt(0))));
+  const badge = d.status === 'RELEASING'
+    ? '<span class="badge rel">● RELEASING</span>'
+    : '<span class="badge fin">' + esc((d.status || 'UNKNOWN').toUpperCase()) + '</span>';
+  const startTxt = d.start ? 'Started ' + esc(d.start) : '';
+  const chTxt = d.chapters ? d.chapters + ' chapters out' : 'chapter count not tracked yet';
+  document.getElementById('app').innerHTML =
+    '<div class="top">' +
+    (d.cover ? '<img src="' + esc(d.cover) + '" alt="">' : '') +
+    '<div class="info"><div class="title">' + esc(d.title) + '</div>' +
+    (d.alt ? '<div class="alt">' + esc(d.alt) + '</div>' : '') +
+    '<div>' + badge + '</div>' +
+    '<div class="meta">' + startTxt + (startTxt ? '<br>' : '') + chTxt + '</div>' +
+    '</div></div>' +
+    '<div class="foot">AniList data · per-chapter timing (MangaDex) lands in v2</div>';
+</script>
+</body>
+</html>
