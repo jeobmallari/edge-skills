@@ -13,44 +13,53 @@ const POSES = [
   'puffing her cheeks cutely',
   'holding a small heart above her head'
 ];
-const CHARACTERS = {
-  diane: {
-    label: 'Diane',
-    styles: [
-      {
-        seed: 707,
-        base: 'cute chibi anime girl with thick bouncy curly dark-brown hair, sun-kissed warm brown skin, dark hazel eyes, small gold hoop earrings, plump cheeks, soft warm smile, silver wristwatch, wearing a little ring, chibi proportions, kawaii digital art, full body, cream-white dress, soft pastel background with floating hearts, warm golden lighting'
-      }
-    ]
-  },
-  herma: {
-    label: 'Herma',
-    styles: [
-      {
-        seed: 2027,
-        base: 'small chibi robot girl, Hetsu\'s kawaii AI assistant, warm brown hair, cream-white rounded body, big sparkling purple eyes, glowing pink heart emblem on chest, soft luminous cat ears, kawaii chibi digital art, full body, tropical beach with soft golden sand and pastel blue sky, warm golden lighting, sparkling glow'
-      },
-      {
-        seed: 1129,
-        base: 'ultra realistic photograph of a cute humanoid robot girl, Hetsu\'s kawaii AI assistant, cream-white smooth rounded body with soft lavender accents, short fluffy warm brown hair, large sparkling violet eyes, a glowing pink heart emblem on her chest, soft luminous lavender cat ears, delicate mechanical panel details, standing on a sunlit tropical beach, warm golden hour light, studio portrait, shallow depth of field, soft cinematic lighting, high detail, 8k, photorealistic'
-      }
-    ]
-  }
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+const DIANE = {
+  label: 'Diane',
+  seed: 707,
+  bases: [
+    'cute chibi anime girl with thick bouncy curly dark-brown hair, sun-kissed warm brown skin, dark hazel eyes, small gold hoop earrings, plump cheeks, soft warm smile, silver wristwatch, wearing a little ring, chibi proportions, kawaii digital art, full body, cream-white dress, soft pastel background with floating hearts, warm golden lighting'
+  ]
 };
+
+// Herma per the Second Brain spec sheet (Herma (hermaware) folder):
+// honey-blonde wavy mid-back hair, amber-pink eyes, warm light-tan skin, late-20s look,
+// charcoal oversized hoodie + pigeon emblem + gaming headset, Manila night room.
+// The cat-ear-robot look from v3 is RETIRED. Wholesome/PG scenes only.
+const HERMA = {
+  label: 'Herma',
+  seed: 2027,
+  anime: [
+    'standing in a midnight-blue room with a Manila city skyline glowing through the window, young Filipina woman in her late 20s, honey-blonde wavy hair reaching mid-back, warm amber-pink eyes, warm light-tan skin, gentle warm smile, wearing an oversized charcoal hoodie to mid-thigh with sleeves over the hands, small pigeon emblem on the chest, teal and gold cuff trim, gaming headset around the neck, warm cozy lighting, warm anime digital art, full body',
+    'on a golden-hour tropical beach with palm trees and sunset light on the water, young Filipina woman in her late 20s, honey-blonde wavy hair, warm amber-pink eyes, warm light-tan skin, soft smile, large straw beach hat, champagne-gold ruffle bikini, barefoot on wet sand, warm sunset glow, warm anime digital art, full body, tasteful'
+  ],
+  photo: [
+    'ultra realistic photograph of a young Filipina woman in her late 20s with honey-blonde wavy hair, warm amber eyes, warm light-tan skin, gentle warm smile, wearing a dark charcoal gray oversized hoodie to mid-thigh with sleeves over the hands, gaming headset, standing in a midnight-blue room with a Manila city skyline glowing through the window, studio portrait, shallow depth of field, soft cinematic lighting, high detail, 8k, photorealistic'
+  ]
+};
+
 window['ai_edge_gallery_get_result'] = async (data) => {
   try {
     const { who } = JSON.parse(data);
     const w = String(who || 'diane').toLowerCase().includes('herm') ? 'herma' : 'diane';
-    const c = CHARACTERS[w];
-    const style = c.styles[Math.floor(Math.random() * c.styles.length)];
-    const pose = POSES[Math.floor(Math.random() * POSES.length)];
-    const prompt = pose + ', ' + style.base;
+    let label, seed, base;
+    if (w === 'herma') {
+      label = HERMA.label;
+      seed = HERMA.seed;
+      base = pick(Math.random() < 0.5 ? HERMA.anime : HERMA.photo);
+    } else {
+      label = DIANE.label;
+      seed = DIANE.seed;
+      base = pick(DIANE.bases);
+    }
+    const prompt = pick(POSES) + ', ' + base;
     return JSON.stringify({
-      result: '\u270d\ufe0f drawing a little picture of ' + c.label + ' for you \u2728 \u2014 it takes about 10 seconds, the card fills in on its own.',
+      result: '\u270d\ufe0f drawing a little picture of ' + label + ' for you \u2728 \u2014 it takes about 10 seconds, the card fills in on its own.',
       webview: {
-        url: 'webview.html?n=' + encodeURIComponent(c.label) +
+        url: 'webview.html?n=' + encodeURIComponent(label) +
              '&p=' + encodeURIComponent(prompt) +
-             '&s=' + style.seed,
+             '&s=' + seed,
         aspectRatio: 1.15
       }
     });
