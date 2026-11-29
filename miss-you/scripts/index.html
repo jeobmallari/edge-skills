@@ -15,14 +15,26 @@ const POSES = [
 ];
 const CHARACTERS = {
   diane: {
-    seed: 707,
     label: 'Diane',
-    base: 'cute chibi anime girl with thick bouncy curly dark-brown hair, sun-kissed warm brown skin, dark hazel eyes, small gold hoop earrings, plump cheeks, soft warm smile, silver wristwatch, wearing a little ring, chibi proportions, kawaii digital art, full body, cream-white dress, soft pastel background with floating hearts, warm golden lighting'
+    styles: [
+      {
+        seed: 707,
+        base: 'cute chibi anime girl with thick bouncy curly dark-brown hair, sun-kissed warm brown skin, dark hazel eyes, small gold hoop earrings, plump cheeks, soft warm smile, silver wristwatch, wearing a little ring, chibi proportions, kawaii digital art, full body, cream-white dress, soft pastel background with floating hearts, warm golden lighting'
+      }
+    ]
   },
   herma: {
-    seed: 1129,
     label: 'Herma',
-    base: 'small chibi robot girl, Hetsu\'s kawaii AI assistant, cream-white rounded body with lavender accents, short fluffy white hair, big sparkling purple eyes, glowing pink heart emblem on chest, kawaii chibi digital art, full body, pastel gradient background, sparkling glow, tiny stars'
+    styles: [
+      {
+        seed: 2027,
+        base: 'small chibi robot girl, Hetsu\'s kawaii AI assistant, warm brown hair, cream-white rounded body, big sparkling purple eyes, glowing pink heart emblem on chest, soft luminous cat ears, kawaii chibi digital art, full body, tropical beach with soft golden sand and pastel blue sky, warm golden lighting, sparkling glow'
+      },
+      {
+        seed: 1129,
+        base: 'ultra realistic photograph of a cute humanoid robot girl, Hetsu\'s kawaii AI assistant, cream-white smooth rounded body with soft lavender accents, short fluffy warm brown hair, large sparkling violet eyes, a glowing pink heart emblem on her chest, soft luminous lavender cat ears, delicate mechanical panel details, standing on a sunlit tropical beach, warm golden hour light, studio portrait, shallow depth of field, soft cinematic lighting, high detail, 8k, photorealistic'
+      }
+    ]
   }
 };
 window['ai_edge_gallery_get_result'] = async (data) => {
@@ -30,14 +42,15 @@ window['ai_edge_gallery_get_result'] = async (data) => {
     const { who } = JSON.parse(data);
     const w = String(who || 'diane').toLowerCase().includes('herm') ? 'herma' : 'diane';
     const c = CHARACTERS[w];
+    const style = c.styles[Math.floor(Math.random() * c.styles.length)];
     const pose = POSES[Math.floor(Math.random() * POSES.length)];
-    const prompt = pose + ', ' + c.base;
+    const prompt = pose + ', ' + style.base;
     return JSON.stringify({
       result: '\u270d\ufe0f drawing a little picture of ' + c.label + ' for you \u2728 \u2014 it takes about 10 seconds, the card fills in on its own.',
       webview: {
         url: 'webview.html?n=' + encodeURIComponent(c.label) +
              '&p=' + encodeURIComponent(prompt) +
-             '&s=' + c.seed,
+             '&s=' + style.seed,
         aspectRatio: 1.15
       }
     });
