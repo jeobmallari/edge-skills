@@ -69,7 +69,7 @@ window['ai_edge_gallery_get_result'] = async (data) => {
     return JSON.stringify({
       result: (WMO[payload.cur.code] || ['Weather'])[0] + ' in ' + payload.name + ': ' +
         payload.cur.temp + '°C, feels like ' + payload.cur.feels + '°C, humidity ' + payload.cur.hum + '%. Forecast card attached.',
-      webview: { url: 'assets/webview.html?d=' + b64, aspectRatio: 1.15 }
+      webview: { url: 'webview.html?d=' + b64, aspectRatio: 1.15 }
     });
   } catch (e) {
     console.error(e);
