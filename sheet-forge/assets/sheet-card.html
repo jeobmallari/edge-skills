@@ -1,0 +1,119 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="../scripts/sheetjs.full.min.js"></script>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 12px; background: #fff; color: #18202b; font-size: 14px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #12161d; color: #e7edf5; }
+    .muted { color: #93a0b5; }
+    .sheet-chip { border-color: #2b3444; color: #93a0b5; background: #1a212c; }
+    th, td { border-color: #2b3444; }
+    .btn-alt { border-color: #3a465c; color: #e7edf5; }
+    .table-wrap { border-color: #2b3444; }
+    th { background: #1a212c; color: #93a0b5; }
+    .preview-note { color: #93a0b5; }
+  }
+  h1 { font-size: 15px; margin: 0 0 2px; line-height: 1.25; }
+  .muted { font-size: 11px; color: #68758a; margin: 0 0 8px; }
+  .chips { margin: 4px 0 10px; }
+  .sheet-chip { display: inline-block; font-size: 11px; border: 1px solid #cdd6e2; border-radius: 999px; padding: 2px 8px; margin-right: 6px; background: #f2f5f9; color: #3d4a5c; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+  .btn { display: inline-block; padding: 9px 14px; border-radius: 10px; font-weight: 600; font-size: 13px; text-decoration: none; }
+  .btn-primary { background: #2f6fed; color: #fff; border: 1px solid #2f6fed; }
+  .btn-alt { background: transparent; border: 1px solid #9aa7bb; color: #3d4a5c; }
+  .btn:active { opacity: .75; }
+  .table-wrap { overflow-x: auto; border: 1px solid #d7dee8; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { border: 1px solid #d7dee8; padding: 4px 7px; text-align: left; vertical-align: top; }
+  th { background: #f2f5f9; color: #3d4a5c; }
+  .preview-note { font-size: 11px; color: #68758a; margin-top: 6px; }
+  .error-box { border: 1px solid #e2a3a3; background: #fdecec; color: #8c2f2f; border-radius: 8px; padding: 10px; font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1 id="doc-title">Spreadsheet</h1>
+  <p class="muted" id="meta">Built on-device</p>
+  <div class="chips" id="chips"></div>
+  <div class="btn-row">
+    <a id="dl-data" class="btn btn-primary" href="#" download="document.xlsx">Download .xlsx</a>
+    <a id="dl-blob" class="btn btn-alt" href="#">Download (alternative)</a>
+  </div>
+  <div id="preview"></div>
+<script>
+'use strict';
+(function () {
+  var q = new URLSearchParams(location.search);
+  var b64 = q.get('d') || '';
+  var title = q.get('n') || 'Spreadsheet';
+  var fname = q.get('f') || 'document.xlsx';
+  var unknown = Number(q.get('x') || '0');
+  document.getElementById('doc-title').textContent = title;
+  document.getElementById('dl-data').setAttribute('download', fname);
+  document.getElementById('dl-blob').setAttribute('download', fname);
+  document.getElementById('dl-data').setAttribute('href', 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + b64);
+
+  function b64ToBytes(b) {
+    var bin = atob(b);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  var meta = 'Built on-device';
+  if (b64) { var kb = Math.round(b64.length * 3 / 4 / 1024); if (kb < 1) kb = 1; meta += ' · ' + kb + ' KB'; }
+  if (unknown > 0) meta += ' · ' + unknown + ' untagged line(s) kept as plain rows';
+  document.getElementById('meta').textContent = meta;
+
+  var preview = document.getElementById('preview');
+  if (!b64) {
+    preview.innerHTML = '<div class="error-box">No workbook data was attached to this card. Ask the skill to run again.</div>';
+    return;
+  }
+  var bytes;
+  try { bytes = b64ToBytes(b64); } catch (e) {
+    preview.innerHTML = '<div class="error-box">The workbook data could not be decoded. Please run the skill again.</div>';
+    return;
+  }
+  try {
+    var blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    document.getElementById('dl-blob').setAttribute('href', URL.createObjectURL(blob));
+  } catch (e) { /* alternative link stays dead; primary still works */ }
+  try {
+    var wb = XLSX.read(bytes, { type: 'array' });
+    var chips = document.getElementById('chips');
+    for (var i = 0; i < wb.SheetNames.length; i++) {
+      var c = document.createElement('span');
+      c.className = 'sheet-chip';
+      c.textContent = wb.SheetNames[i];
+      chips.appendChild(c);
+    }
+    var first = wb.Sheets[wb.SheetNames[0]];
+    var aoa = XLSX.utils.sheet_to_json(first, { header: 1, raw: false, defval: '' });
+    var MAX = 200;
+    var shown = aoa.slice(0, MAX);
+    var html = '<div class="table-wrap"><table><tbody>';
+    for (var r = 0; r < shown.length; r++) {
+      html += '<tr>';
+      var row = shown[r];
+      for (var c2 = 0; c2 < row.length; c2++) {
+        var v = String(row[c2]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        html += '<td>' + (v === '' ? ' ' : v) + '</td>';
+      }
+      html += '</tr>';
+    }
+    html += '</tbody></table></div>';
+    if (aoa.length > MAX) html += '<p class="preview-note">Showing the first ' + MAX + ' of ' + aoa.length + ' rows — the full data is in the downloaded file.</p>';
+    html += '<p class="preview-note">Preview: first sheet (' + wb.SheetNames[0] + ')</p>';
+    preview.innerHTML = html;
+  } catch (e) {
+    preview.innerHTML = '<div class="error-box">The file built but the preview could not render. The download button above still works.</div>';
+  }
+})();
+</script>
+</body>
+</html>
