@@ -7,7 +7,7 @@ description: Show a manga/manhwa status card — whether a series is still relea
 
 ## Instructions
 Call the `run_js` tool with the following exact parameters:
-- script name: index.html
+- script name: pulse2.html
 - data: A JSON string with the following field:
   - series: String. The manga/manhwa title to look up (e.g. "Solo Leveling", "One Piece", "Tower of God").
 

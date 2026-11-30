@@ -14,8 +14,12 @@ function fmtAgo(iso) {
   return new Date(then).toISOString().slice(0, 10);
 }
 
+const BUILD = '2.2';
+const FETCH_MS = 5000;      // per-source budget
+const HARD_MS = 10000;      // the entry ALWAYS returns within this — the app's JS timeout must be bigger
+
 window['ai_edge_gallery_get_result'] = async (data) => {
-  try {
+  const work = (async () => {
     // The skill contract is JSON ({"series": "..."}); small models sometimes
     // send the bare name — accept both instead of dying at the door.
     let seriesRaw = '';
@@ -28,19 +32,12 @@ window['ai_edge_gallery_get_result'] = async (data) => {
       seriesRaw = data.series;
     }
     const q = (seriesRaw || '').trim();
-    if (!q) return JSON.stringify({ error: 'No series name given.' });
+    if (!q) return { error: 'No series name given.' };
 
-    // Per-chapter timing: MangaDex via the lab proxy (mdx.hetsulab.tech).
-    // Direct webview fetches are CORS-walled by MangaDex; the proxy is not.
-    // ONE combined call (/title: search + best-match feed). It is kicked off
-    // IMMEDIATELY so it overlaps the AniList round-trip — the two fetches run
-    // in parallel and the card waits on whichever is slower, not the sum. A
-    // 6s budget means timing NEVER holds the card hostage: on failure the
-    // card ships with status only (v1 behaviour).
     const mdxPromise = (async () => {
       try {
         const r = await fetch('https://mdx.hetsulab.tech/title?q=' + encodeURIComponent(q) + '&limit=5', {
-          signal: AbortSignal.timeout(6000)
+          signal: AbortSignal.timeout(FETCH_MS)
         });
         if (!r.ok) return null;
         const j = await r.json();
@@ -51,52 +48,88 @@ window['ai_edge_gallery_get_result'] = async (data) => {
       }
     })();
 
-    const gql = 'query Q($s: String) { Page(page: 1, perPage: 3) { media(search: $s, type: MANGA, sort: POPULARITY_DESC) { id title { romaji english } status chapters startDate { year month day } coverImage { large } } } }';
-    const r = await fetch('https://graphql.anilist.co', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: gql, variables: { s: q } })
-    });
-    const j = await r.json();
-    if (j.errors && !j.data) return JSON.stringify({ error: 'AniList lookup failed: ' + j.errors[0].message });
-    const list = (j.data && j.data.Page && j.data.Page.media) || [];
-    if (!list.length) return JSON.stringify({ error: 'No manga found for "' + q + '".' });
-    const pick = list.find(m => {
-      const t = (m.title.english || m.title.romaji || '').toLowerCase();
-      return t.startsWith(q.toLowerCase());
-    }) || list[0];
+    const anilistPromise = (async () => {
+      try {
+        const gql = 'query Q($s: String) { Page(page: 1, perPage: 3) { media(search: $s, type: MANGA, sort: POPULARITY_DESC) { id title { romaji english } status chapters startDate { year month day } coverImage { large } } } }';
+        const r = await fetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: gql, variables: { s: q } }),
+          signal: AbortSignal.timeout(FETCH_MS)
+        });
+        const j = await r.json();
+        if (j.errors && !j.data) return null;
+        return (j.data && j.data.Page && j.data.Page.media) || null;
+      } catch (e) {
+        console.error('AniList lookup failed:', e.message || e);
+        return null;
+      }
+    })();
 
-    const mdx = await mdxPromise;
+    const [list, mdx] = await Promise.all([anilistPromise, mdxPromise]);
+    const pick = list && list.length
+      ? (list.find(m => (m.title.english || m.title.romaji || '').toLowerCase().startsWith(q.toLowerCase())) || list[0])
+      : null;
     let timing = null;
     if (mdx) {
-      timing = mdx.chapters.map(c => ({ vol: c.vol, ch: c.ch, t: c.t, lang: c.lang }));
+      // MangaDex feed order is NOT guaranteed newest-first (observed: SFL
+      // es-la fan translations interleaved) — sort by date so "latest" means
+      // latest and the card's rows read top-down.
+      timing = mdx.chapters
+        .map(c => ({ vol: c.vol, ch: c.ch, t: c.t, lang: c.lang }))
+        .filter(c => c.t)
+        .sort((a, b) => new Date(b.t) - new Date(a.t));
+      if (!timing.length) timing = null;
     }
 
-    const payload = {
-      title: pick.title.english || pick.title.romaji || q,
-      alt: pick.title.english ? pick.title.romaji : null,
-      status: pick.status,
-      chapters: pick.chapters,
-      start: pick.startDate ? (pick.startDate.year + (pick.startDate.month ? '-' + String(pick.startDate.month).padStart(2, '0') : '')) : null,
-      cover: pick.coverImage ? pick.coverImage.large : null,
-      timing: timing
-    };
-    const b64 = btoa(String.fromCharCode.apply(null, new TextEncoder().encode(JSON.stringify(payload))));
-    const statusTxt = payload.status === 'RELEASING' ? 'still releasing'
-      : payload.status === 'FINISHED' ? 'finished' : (payload.status || 'status unknown');
-    const chTxt = payload.chapters ? payload.chapters + ' chapters out so far' : 'chapter count not tracked yet';
-    let extra = '';
-    if (timing && timing[0] && timing[0].t) {
-      extra = ' Latest chapter posted ' + fmtAgo(timing[0].t) + '.';
+    if (!pick) {
+      if (mdx && mdx.manga) {
+        // AniList unreachable from this network — serve the MangaDex view.
+        return {
+          payload: {
+            title: mdx.manga.title, alt: null, status: null, chapters: null, start: null,
+            cover: null, timing, source: 'mdx-only build ' + BUILD
+          }
+        };
+      }
+      return { error: 'Manga lookup failed: AniList and the lab proxy were both unreachable from your network. Please try again in a moment.' };
     }
-    return JSON.stringify({
-      result: payload.title + ' is ' + statusTxt + ' (' + chTxt + ').' + (payload.start ? ' Started ' + payload.start + '.' : '') + extra,
-      webview: { url: 'webview.html?d=' + b64, aspectRatio: 1.5 }
-    });
-  } catch (e) {
-    console.error(e);
-    return JSON.stringify({ error: 'Manga lookup failed: ' + e.message });
+
+    return {
+      payload: {
+        title: pick.title.english || pick.title.romaji || q,
+        alt: pick.title.english ? pick.title.romaji : null,
+        status: pick.status,
+        chapters: pick.chapters,
+        start: pick.startDate ? (pick.startDate.year + (pick.startDate.month ? '-' + String(pick.startDate.month).padStart(2, '0') : '')) : null,
+        cover: pick.coverImage ? pick.coverImage.large : null,
+        timing,
+        source: 'anilist' + (timing ? ' + timing' : '') + ' build ' + BUILD
+      }
+    };
+  })();
+
+  const hard = new Promise(resolve => setTimeout(() => resolve({ __hard: true }), HARD_MS));
+  const out = await Promise.race([work, hard]);
+
+  if (out && out.__hard) {
+    return JSON.stringify({ error: 'The lookups did not finish in time from this network (build ' + BUILD + '). Please try again in a moment.' });
   }
+  if (out && out.error) return JSON.stringify({ error: out.error });
+
+  const p = out.payload;
+  const b64 = btoa(String.fromCharCode.apply(null, new TextEncoder().encode(JSON.stringify(p))));
+  const statusTxt = p.status === 'RELEASING' ? 'still releasing'
+    : p.status === 'FINISHED' ? 'finished' : (p.status || 'status unknown');
+  const chTxt = p.chapters ? p.chapters + ' chapters out so far' : 'chapter count not tracked yet';
+  let extra = '';
+  if (p.timing && p.timing[0] && p.timing[0].t) {
+    extra = ' Latest chapter posted ' + fmtAgo(p.timing[0].t) + '.';
+  }
+  return JSON.stringify({
+    result: p.title + ' is ' + statusTxt + ' (' + chTxt + ').' + (p.start ? ' Started ' + p.start + '.' : '') + extra,
+    webview: { url: 'webview.html?d=' + b64, aspectRatio: 1.5 }
+  });
 };
 </script>
 </body>
