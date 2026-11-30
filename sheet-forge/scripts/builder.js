@@ -2,7 +2,24 @@
    Requires the XLSX global (SheetJS). Pure functions, no DOM. */
 'use strict';
 
+// Recover document text from whatever shape the model sent. Small models
+// (E2B observed 2026-11-30) start writing a JSON wrapper ("{"content": "...")
+// but leave it unterminated, and write newlines as literal backslash-n.
+// Nothing here is required — every branch degrades to "use the text as-is".
+function sheetForgePreprocess(text) {
+  var t = String(text);
+  var m = t.match(/"[A-Za-z_]+"[ \t]*:[ \t]*"/); // first "<key>": " opener
+  if (m) {
+    t = t.slice(m.index + m[0].length); // drop the JSON prefix up to the opening quote
+    t = t.replace(/["}\s]+$/, ''); // drop a clean closing "}/; a truncated payload has none
+  }
+  t = t.replace(/\\n/g, '\n'); // literal backslash-n -> real newlines
+  t = t.replace(/^[ \t]*```[^\n]*\n?/g, '').replace(/^[ \t]*```[ \t]*$/gm, ''); // code fences
+  return t;
+}
+
 function sheetForgeParse(text) {
+  text = sheetForgePreprocess(text);
   var sheets = [];
   var current = null;
   var title = '';
