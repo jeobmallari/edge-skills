@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="../scripts/sheetjs.full.min.js"></script>
+<script src="../scripts/builder.js"></script>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -13,25 +14,31 @@
     .muted { color: #93a0b5; }
     .sheet-chip { border-color: #2b3444; color: #93a0b5; background: #1a212c; }
     th, td { border-color: #2b3444; }
-    .btn-alt { border-color: #3a465c; color: #e7edf5; }
-    .table-wrap { border-color: #2b3444; }
     th { background: #1a212c; color: #93a0b5; }
+    .table-wrap { border-color: #2b3444; }
     .preview-note { color: #93a0b5; }
+    .help { color: #93a0b5; }
+    .codebox { background: #0d1117; color: #c9d4e3; border-color: #2b3444; }
+    .btn-ghost { color: #e7edf5; border-color: #3a465c; }
+    .copied { color: #58c480; }
   }
   h1 { font-size: 15px; margin: 0 0 2px; line-height: 1.25; }
   .muted { font-size: 11px; color: #68758a; margin: 0 0 8px; }
   .chips { margin: 4px 0 10px; }
   .sheet-chip { display: inline-block; font-size: 11px; border: 1px solid #cdd6e2; border-radius: 999px; padding: 2px 8px; margin-right: 6px; background: #f2f5f9; color: #3d4a5c; }
-  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
-  .btn { display: inline-block; padding: 9px 14px; border-radius: 10px; font-weight: 600; font-size: 13px; text-decoration: none; }
-  .btn-primary { background: #2f6fed; color: #fff; border: 1px solid #2f6fed; }
-  .btn-alt { background: transparent; border: 1px solid #9aa7bb; color: #3d4a5c; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; align-items: center; }
+  .btn { display: inline-block; padding: 9px 14px; border-radius: 10px; font-weight: 600; font-size: 13px; border: 1px solid #2f6fed; cursor: pointer; font-family: inherit; }
+  .btn-primary { background: #2f6fed; color: #fff; }
+  .btn-ghost { background: transparent; color: #3d4a5c; border-color: #9aa7bb; }
   .btn:active { opacity: .75; }
+  .copied { font-size: 12px; color: #1d7a3d; font-weight: 600; margin: 2px 0 0; }
+  .codebox { display: none; width: 100%; min-height: 90px; margin-top: 8px; font-family: ui-monospace, monospace; font-size: 10px; padding: 8px; border: 1px solid #cdd6e2; border-radius: 8px; background: #f7f9fc; color: #243040; }
   .table-wrap { overflow-x: auto; border: 1px solid #d7dee8; border-radius: 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { border: 1px solid #d7dee8; padding: 4px 7px; text-align: left; vertical-align: top; }
   th { background: #f2f5f9; color: #3d4a5c; }
   .preview-note { font-size: 11px; color: #68758a; margin-top: 6px; }
+  .help { font-size: 11px; color: #68758a; margin: 8px 0 0; line-height: 1.45; }
   .error-box { border: 1px solid #e2a3a3; background: #fdecec; color: #8c2f2f; border-radius: 8px; padding: 10px; font-size: 12px; }
 </style>
 </head>
@@ -40,59 +47,48 @@
   <p class="muted" id="meta">Built on-device</p>
   <div class="chips" id="chips"></div>
   <div class="btn-row">
-    <a id="dl-data" class="btn btn-primary" href="#" download="document.xlsx">Download .xlsx</a>
-    <a id="dl-blob" class="btn btn-alt" href="#">Download (alternative)</a>
+    <button id="copy-btn" class="btn btn-primary">Copy file code</button>
+    <button id="show-btn" class="btn btn-ghost">Show code</button>
+    <p class="copied" id="copied"></p>
   </div>
+  <textarea id="codebox" class="codebox" readonly></textarea>
   <div id="preview"></div>
+  <p class="help">Built on-device. To get the .xlsx file: tap <b>Copy file code</b>, then paste the code into a chat with your Hermes on Discord — the real Excel file comes back as an attachment.</p>
 <script>
 'use strict';
 (function () {
   var q = new URLSearchParams(location.search);
-  var b64 = q.get('d') || '';
+  var z = q.get('z') || '';
   var title = q.get('n') || 'Spreadsheet';
   var fname = q.get('f') || 'document.xlsx';
   var unknown = Number(q.get('x') || '0');
   document.getElementById('doc-title').textContent = title;
-  document.getElementById('dl-data').setAttribute('download', fname);
-  document.getElementById('dl-blob').setAttribute('download', fname);
-  document.getElementById('dl-data').setAttribute('href', 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + b64);
 
-  function b64ToBytes(b) {
-    var bin = atob(b);
-    var out = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
+  function fail(msg) {
+    document.getElementById('preview').innerHTML = '<div class="error-box">' + msg + '</div>';
   }
 
-  var meta = 'Built on-device';
-  if (b64) { var kb = Math.round(b64.length * 3 / 4 / 1024); if (kb < 1) kb = 1; meta += ' · ' + kb + ' KB'; }
-  if (unknown > 0) meta += ' · ' + unknown + ' untagged line(s) kept as plain rows';
-  document.getElementById('meta').textContent = meta;
+  function finish(text) {
+    var parsed = sheetForgeParse(text);
+    if (!parsed.sheets.length) { fail('The document text had no usable lines. Please run the skill again.'); return; }
+    var wb = sheetForgeBuild(parsed);
+    var b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
 
-  var preview = document.getElementById('preview');
-  if (!b64) {
-    preview.innerHTML = '<div class="error-box">No workbook data was attached to this card. Ask the skill to run again.</div>';
-    return;
-  }
-  var bytes;
-  try { bytes = b64ToBytes(b64); } catch (e) {
-    preview.innerHTML = '<div class="error-box">The workbook data could not be decoded. Please run the skill again.</div>';
-    return;
-  }
-  try {
-    var blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    document.getElementById('dl-blob').setAttribute('href', URL.createObjectURL(blob));
-  } catch (e) { /* alternative link stays dead; primary still works */ }
-  try {
-    var wb = XLSX.read(bytes, { type: 'array' });
+    var meta = 'Built on-device';
+    var kb = Math.round(b64.length * 3 / 4 / 1024); if (kb < 1) kb = 1;
+    meta += ' · ' + kb + ' KB';
+    if (unknown > 0) meta += ' · ' + unknown + ' untagged line(s) kept as plain rows';
+    document.getElementById('meta').textContent = meta;
+
     var chips = document.getElementById('chips');
-    for (var i = 0; i < wb.SheetNames.length; i++) {
+    for (var i = 0; i < parsed.sheets.length; i++) {
       var c = document.createElement('span');
       c.className = 'sheet-chip';
-      c.textContent = wb.SheetNames[i];
+      c.textContent = parsed.sheets[i].name;
       chips.appendChild(c);
     }
-    var first = wb.Sheets[wb.SheetNames[0]];
+
+    var first = wb.Sheets[parsed.sheets[0].name];
     var aoa = XLSX.utils.sheet_to_json(first, { header: 1, raw: false, defval: '' });
     var MAX = 200;
     var shown = aoa.slice(0, MAX);
@@ -107,12 +103,57 @@
       html += '</tr>';
     }
     html += '</tbody></table></div>';
-    if (aoa.length > MAX) html += '<p class="preview-note">Showing the first ' + MAX + ' of ' + aoa.length + ' rows — the full data is in the downloaded file.</p>';
-    html += '<p class="preview-note">Preview: first sheet (' + wb.SheetNames[0] + ')</p>';
-    preview.innerHTML = html;
-  } catch (e) {
-    preview.innerHTML = '<div class="error-box">The file built but the preview could not render. The download button above still works.</div>';
+    if (aoa.length > MAX) html += '<p class="preview-note">Showing the first ' + MAX + ' of ' + aoa.length + ' rows — the full data is in the file.</p>';
+    html += '<p class="preview-note">Preview: first sheet (' + parsed.sheets[0].name + ')</p>';
+    document.getElementById('preview').innerHTML = html;
+
+    var codebox = document.getElementById('codebox');
+    var copyBtn = document.getElementById('copy-btn');
+    var showBtn = document.getElementById('show-btn');
+    var copied = document.getElementById('copied');
+    codebox.value = b64;
+    copyBtn.addEventListener('click', function () {
+      function done() { copied.textContent = 'Copied! Paste it into the Discord chat.'; codebox.style.display = 'block'; codebox.select(); }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(b64).then(done, function () {
+          codebox.style.display = 'block'; codebox.select();
+          copied.textContent = 'Clipboard blocked — the code is selected below, long-press to copy.';
+        });
+      } else {
+        done();
+      }
+    });
+    showBtn.addEventListener('click', function () {
+      codebox.style.display = codebox.style.display === 'block' ? 'none' : 'block';
+      codebox.select();
+    });
+    window.__sf_b64 = b64; // test hook
   }
+
+  if (!z) { fail('No document text was attached to this card. Please run the skill again.'); return; }
+
+  if (z.charAt(0) === '0') {
+    finish(z.slice(1)); // raw text fallback (entry pre-encoded it)
+    return;
+  }
+
+  // gzip-compressed b64url payload
+  (async function () {
+    try {
+      var b64 = z.replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var ds = new DecompressionStream('gzip');
+      var stream = new Blob([bytes]).stream().pipeThrough(ds);
+      var text = await new Response(stream).text();
+      finish(text);
+    } catch (e) {
+      console.error('card decompress failed: ' + (e && e.message));
+      fail('The document text could not be decoded. Please run the skill again.');
+    }
+  })();
 })();
 </script>
 </body>

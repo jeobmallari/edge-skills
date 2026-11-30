@@ -3,13 +3,27 @@
 <head>
 <meta charset="utf-8">
 <script src="sheetjs.full.min.js"></script>
+<script src="builder.js"></script>
 </head>
 <body>
 <script>
 'use strict';
 
-function sheetForgeSlugify(s) {
-  return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+function sheetForgeB64Url(bytes) {
+  var bin = '';
+  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function sheetForgeGzipB64Url(text) {
+  try {
+    var cs = new CompressionStream('gzip');
+    var stream = new Blob([text]).stream().pipeThrough(cs);
+    var buf = await new Response(stream).arrayBuffer();
+    return sheetForgeB64Url(new Uint8Array(buf));
+  } catch (e) {
+    return null;
+  }
 }
 
 window['ai_edge_gallery_get_result'] = async function (data, secret) {
@@ -31,83 +45,30 @@ window['ai_edge_gallery_get_result'] = async function (data, secret) {
       return JSON.stringify({ error: 'No readable document text was found. Please run the skill again with the document written out line by line.' });
     }
 
-    // --- 2. parse lines into sheets ---
-    var sheets = [];
-    var current = null;
-    var title = '';
-    var unknown = 0;
-
-    function sanitizeSheetName(s) {
-      var n = String(s).replace(/[\\/:*?[\]]/g, '-').trim().slice(0, 31);
-      return n || 'Sheet';
-    }
-    function ensureSheet(rawName) {
-      var name = sanitizeSheetName(rawName);
-      for (var i = 0; i < sheets.length; i++) if (sheets[i].name === name) return sheets[i];
-      var base = name, k = 2;
-      var taken = function (n) { for (var j = 0; j < sheets.length; j++) if (sheets[j].name === n) return true; return false; };
-      while (taken(name)) { name = base.slice(0, 28) + '-' + k; k++; }
-      var s = { name: name, rows: [] };
-      sheets.push(s);
-      return s;
-    }
-
-    var lines = String(text).split(/\r?\n/);
-    for (var li = 0; li < lines.length; li++) {
-      var line = lines[li].trim();
-      if (!line || line.charAt(0) === '#') continue;
-      var m = line.match(/^(TITLE|SHEET|H|ROW)[ \t]*:[ \t]*(.*)$/i);
-      if (m) {
-        var kind = m[1].toUpperCase(), body = m[2].trim();
-        if (kind === 'TITLE') { if (!title) title = body; continue; }
-        if (kind === 'SHEET') { current = ensureSheet(body); continue; }
-        if (!current) current = ensureSheet('Sheet1');
-        if (kind === 'H') current.rows.push({ type: 'H', cells: [body] });
-        else current.rows.push({ type: 'ROW', cells: body.split('|').map(function (c) { return c.trim(); }) });
-      } else {
-        unknown++;
-        if (!current) current = ensureSheet('Sheet1');
-        current.rows.push({ type: 'ROW', cells: [line] });
-      }
-    }
-    if (!sheets.length) {
+    // --- 2. parse + validate (builds the workbook to fail fast) ---
+    var parsed = sheetForgeParse(text);
+    if (!parsed.sheets.length) {
       console.error('sheet-forge: no parseable lines');
       return JSON.stringify({ error: 'The document text had no usable lines. Please write the document as TITLE / SHEET / H / ROW lines and try again.' });
     }
+    var wb = sheetForgeBuild(parsed);
+    XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }); // throws if unbuildable
+    var sheetNames = parsed.sheets.map(function (s) { return s.name; }).join(', ');
+    var title = parsed.title || 'Spreadsheet';
+    var fname = (sheetForgeSlugify(parsed.title) || 'document') + '.xlsx';
 
-    // --- 3. build the workbook ---
-    var wb = XLSX.utils.book_new();
-    if (title) { wb.Workbook = { WBOpts: { title: title } }; }
-    for (var si = 0; si < sheets.length; si++) {
-      var s = sheets[si];
-      var aoa = [];
-      if (si === 0 && title) { aoa.push([title]); aoa.push([]); }
-      for (var ri = 0; ri < s.rows.length; ri++) {
-        var r = s.rows[ri];
-        aoa.push(r.type === 'H' ? [r.cells[0]] : r.cells);
-      }
-      if (!aoa.length) aoa.push([s.name]);
-      var ws = XLSX.utils.aoa_to_sheet(aoa);
-      var maxc = 1;
-      for (var r2 = 0; r2 < aoa.length; r2++) if (aoa[r2].length > maxc) maxc = aoa[r2].length;
-      var widths = [];
-      for (var c = 0; c < maxc; c++) {
-        var w = 10;
-        for (var r3 = 0; r3 < aoa.length; r3++) { var v = aoa[r3][c]; if (v) w = Math.max(w, String(v).length + 2); }
-        widths.push({ wch: Math.min(60, w) });
-      }
-      ws['!cols'] = widths;
-      if (si === 0 && title) ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: maxc - 1 } }];
-      XLSX.utils.book_append_sheet(wb, ws, s.name);
+    // --- 3. card payload: compressed source text only (never file bytes in a URL) ---
+    var z;
+    var gz = await sheetForgeGzipB64Url(text);
+    if (gz) z = 'z=' + gz;
+    else if (text.length <= 5000) z = 'z=0' + encodeURIComponent(text);
+    else {
+      console.error('sheet-forge: text too long and no CompressionStream available');
+      return JSON.stringify({ error: 'The document text is too long for one card. Please split the document in two and run the skill again.' });
     }
-
-    var b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
-    var fname = (sheetForgeSlugify(title) || 'document') + '.xlsx';
-    // encode b64: URLSearchParams would turn '+' into space and corrupt the data
-    var cardUrl = 'sheet-card.html?d=' + encodeURIComponent(b64) + '&n=' + encodeURIComponent(title || 'Spreadsheet') + '&f=' + encodeURIComponent(fname) + '&x=' + unknown;
-    var sheetNames = sheets.map(function (s) { return s.name; }).join(', ');
+    var cardUrl = 'sheet-card.html?' + z + '&n=' + encodeURIComponent(title) + '&f=' + encodeURIComponent(fname) + '&x=' + parsed.unknown;
     return JSON.stringify({
-      result: 'Workbook ready: "' + (title || 'Spreadsheet') + '" — ' + sheets.length + ' sheet(s): ' + sheetNames + '. The card below has the download button.',
+      result: 'Workbook ready: "' + title + '" — ' + parsed.sheets.length + ' sheet(s): ' + sheetNames + '. The card below has the full program and a copy button for the file code.',
       webview: { url: cardUrl, aspectRatio: 1.8 }
     });
   } catch (err) {
