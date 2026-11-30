@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="../scripts/sheetjs.full.min.js"></script>
 <script src="../scripts/builder.js"></script>
+<script src="../scripts/qrcode.js"></script>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -33,6 +34,7 @@
   .btn:active { opacity: .75; }
   .copied { font-size: 12px; color: #1d7a3d; font-weight: 600; margin: 2px 0 0; }
   .codebox { display: none; width: 100%; min-height: 90px; margin-top: 8px; font-family: ui-monospace, monospace; font-size: 10px; padding: 8px; border: 1px solid #cdd6e2; border-radius: 8px; background: #f7f9fc; color: #243040; }
+  #qr svg { width: 150px; height: auto; display: inline-block; }
   .table-wrap { overflow-x: auto; border: 1px solid #d7dee8; border-radius: 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { border: 1px solid #d7dee8; padding: 4px 7px; text-align: left; vertical-align: top; }
@@ -47,14 +49,19 @@
   <p class="muted" id="meta">Built on-device</p>
   <div class="chips" id="chips"></div>
   <div class="btn-row">
-    <a id="dl-btn" class="btn btn-primary" style="display: none" href="#">Download .xlsx</a>
+    <button id="link-btn" class="btn btn-primary" style="display: none">Copy download link</button>
     <button id="copy-btn" class="btn btn-ghost">Copy file code</button>
     <button id="show-btn" class="btn btn-ghost">Show code</button>
     <p class="copied" id="copied"></p>
   </div>
+  <input id="linkbox" class="codebox" type="text" readonly style="display: none; min-height: 44px;">
+  <div id="qr-block" style="display: none; margin: 4px 0 10px; text-align: center;">
+    <p class="preview-note" style="margin: 0 0 4px;">Scan with any camera — opens in a browser, downloads there</p>
+    <div id="qr"></div>
+  </div>
   <textarea id="codebox" class="codebox" readonly></textarea>
   <div id="preview"></div>
-  <p class="help" id="help-dl" style="display: none">Tap <b>Download .xlsx</b> and the file saves straight to your phone. The copy-code button is the fallback if the link ever goes stale — files stay on the relay for 7 days.</p>
+  <p class="help" id="help-dl" style="display: none">This app can't save files by itself, so: tap <b>Copy download link</b>, open your phone's browser, paste — the file downloads there. Or scan the QR with any camera. The link works for 7 days; the copy-code button is the last-resort fallback.</p>
   <p class="help" id="help-copy">Built on-device. To get the .xlsx file: tap <b>Copy file code</b>, then paste the code into a chat with your Hermes on Discord — the real Excel file comes back as an attachment.</p>
 <script>
 'use strict';
@@ -114,11 +121,33 @@
     var copyBtn = document.getElementById('copy-btn');
     var showBtn = document.getElementById('show-btn');
     var copied = document.getElementById('copied');
-    var dl = document.getElementById('dl-btn');
+    var linkBtn = document.getElementById('link-btn');
+    var linkbox = document.getElementById('linkbox');
     if (u) {
-      dl.href = u;
-      dl.setAttribute('download', fname);
-      dl.style.display = 'inline-block';
+      linkBtn.style.display = 'inline-block';
+      linkBtn.addEventListener('click', function () {
+        function done(msg) { copied.textContent = msg || 'Link copied! Open your phone browser, paste it, and the file downloads.'; }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(u).then(function () {
+            done();
+          }, function () {
+            linkbox.value = u; linkbox.style.display = 'block'; linkbox.select();
+            done('Clipboard blocked — the link is selected below, long-press to copy.');
+          });
+        } else {
+          linkbox.value = u; linkbox.style.display = 'block'; linkbox.select();
+          done('The link is selected below — long-press to copy, then open it in your phone browser.');
+        }
+      });
+      try {
+        var qr = qrcode(0, 'M');
+        qr.addData(u);
+        qr.make();
+        document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+        document.getElementById('qr-block').style.display = '';
+      } catch (e) {
+        console.error('sheet-forge card: QR failed (' + (e && e.message) + ')');
+      }
       document.getElementById('help-dl').style.display = '';
       document.getElementById('help-copy').style.display = 'none';
     } else {

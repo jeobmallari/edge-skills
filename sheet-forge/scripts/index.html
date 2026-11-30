@@ -98,7 +98,7 @@ window['ai_edge_gallery_get_result'] = async function (data, secret) {
     }
     var cardUrl = 'sheet-card.html?' + z + '&n=' + encodeURIComponent(title) + '&f=' + encodeURIComponent(fname) + '&x=' + parsed.unknown + (rel ? '&u=' + encodeURIComponent(rel) : '');
     var tail = rel
-      ? 'The card below has the full program and a download button.'
+      ? 'The card below has the full program, a download link and a QR code.'
       : 'The card below has the full program and a copy button for the file code (the file relay was unreachable this run).';
     return JSON.stringify({
       result: 'Workbook ready: "' + title + '" — ' + parsed.sheets.length + ' sheet(s): ' + sheetNames + '. ' + tail,
