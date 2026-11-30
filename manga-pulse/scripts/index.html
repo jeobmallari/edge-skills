@@ -16,9 +16,40 @@ function fmtAgo(iso) {
 
 window['ai_edge_gallery_get_result'] = async (data) => {
   try {
-    const { series } = JSON.parse(data);
-    const q = (series || '').trim();
+    // The skill contract is JSON ({"series": "..."}); small models sometimes
+    // send the bare name — accept both instead of dying at the door.
+    let seriesRaw = '';
+    if (typeof data === 'string') {
+      try {
+        const p = JSON.parse(data);
+        seriesRaw = (p && p.series != null) ? p.series : data;
+      } catch (e) { seriesRaw = data; }
+    } else if (data && data.series != null) {
+      seriesRaw = data.series;
+    }
+    const q = (seriesRaw || '').trim();
     if (!q) return JSON.stringify({ error: 'No series name given.' });
+
+    // Per-chapter timing: MangaDex via the lab proxy (mdx.hetsulab.tech).
+    // Direct webview fetches are CORS-walled by MangaDex; the proxy is not.
+    // ONE combined call (/title: search + best-match feed). It is kicked off
+    // IMMEDIATELY so it overlaps the AniList round-trip — the two fetches run
+    // in parallel and the card waits on whichever is slower, not the sum. A
+    // 6s budget means timing NEVER holds the card hostage: on failure the
+    // card ships with status only (v1 behaviour).
+    const mdxPromise = (async () => {
+      try {
+        const r = await fetch('https://mdx.hetsulab.tech/title?q=' + encodeURIComponent(q) + '&limit=5', {
+          signal: AbortSignal.timeout(6000)
+        });
+        if (!r.ok) return null;
+        const j = await r.json();
+        return (j && j.chapters && j.chapters.length) ? j : null;
+      } catch (e) {
+        console.error('mdx timing failed:', e.message || e);
+        return null;
+      }
+    })();
 
     const gql = 'query Q($s: String) { Page(page: 1, perPage: 3) { media(search: $s, type: MANGA, sort: POPULARITY_DESC) { id title { romaji english } status chapters startDate { year month day } coverImage { large } } } }';
     const r = await fetch('https://graphql.anilist.co', {
@@ -35,32 +66,10 @@ window['ai_edge_gallery_get_result'] = async (data) => {
       return t.startsWith(q.toLowerCase());
     }) || list[0];
 
-    // Per-chapter timing: MangaDex via the lab proxy (mdx.hetsulab.tech).
-    // Direct webview fetches are CORS-walled by MangaDex; the proxy is not.
+    const mdx = await mdxPromise;
     let timing = null;
-    try {
-      const ms = await (await fetch('https://mdx.hetsulab.tech/search?q=' + encodeURIComponent(q) + '&limit=5')).json();
-      const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9 ]/g, '');
-      const nq = norm(q);
-      let best = null, bestScore = 0;
-      for (const m of ms.data || []) {
-        const titles = Object.values((m.attributes && m.attributes.title) || {});
-        for (const t of titles) {
-          const nt = norm(t);
-          const score = nt === nq ? 3 : nt.startsWith(nq) ? 2 : (nq && nt.includes(nq) ? 1 : 0);
-          if (score > bestScore) { best = m; bestScore = score; }
-        }
-      }
-      if (best && bestScore >= 2) {
-        const feed = await (await fetch('https://mdx.hetsulab.tech/manga/' + best.id + '/feed?limit=5')).json();
-        timing = (feed.data || []).slice(0, 5).map(c => {
-          const a = c.attributes || {};
-          return { vol: a.volume, ch: a.chapter, t: a.publishAt || null, lang: a.translatedLanguage || null };
-        });
-        if (!timing.length) timing = null;
-      }
-    } catch (e) {
-      console.error('mdx timing failed:', e);
+    if (mdx) {
+      timing = mdx.chapters.map(c => ({ vol: c.vol, ch: c.ch, t: c.t, lang: c.lang }));
     }
 
     const payload = {
