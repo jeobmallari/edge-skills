@@ -41,11 +41,16 @@ function sheetForgeParse(text) {
   }
 
   var lines = String(text).split(/\r?\n/);
+  var tagged = 0;
   for (var li = 0; li < lines.length; li++) {
     var line = lines[li].trim();
     if (!line || line.charAt(0) === '#') continue;
-    var m = line.match(/^(TITLE|SHEET|H|ROW)[ \t]*:[ \t]*(.*)$/i);
+    // tolerate markdown decoration small models sometimes wrap lines in:
+    // "- ROW: …", "1) H: …"
+    var clean = line.replace(/^[-*\u2022][ \t]+|^[0-9]+[.)][ \t]+/, '');
+    var m = clean.match(/^(TITLE|SHEET|H|ROW)[ \t]*:[ \t]*(.*)$/i);
     if (m) {
+      tagged++;
       var kind = m[1].toUpperCase(), body = m[2].trim();
       if (kind === 'TITLE') { if (!title) title = body; continue; }
       if (kind === 'SHEET') { current = ensureSheet(body); continue; }
@@ -58,7 +63,7 @@ function sheetForgeParse(text) {
       current.rows.push([line]);
     }
   }
-  return { title: title, sheets: sheets, unknown: unknown };
+  return { title: title, sheets: sheets, unknown: unknown, tagged: tagged };
 }
 
 function sheetForgeBuild(parsed) {
