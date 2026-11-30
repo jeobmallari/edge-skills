@@ -15,20 +15,20 @@ const POSES = [
 ];
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
-const DIANE = {
-  label: 'Diane',
+// Fixed seeds keep each character's face stable across generations.
+const PARTNER = {
+  key: 'partner',
   seed: 707,
   bases: [
     'cute chibi anime girl with thick bouncy curly dark-brown hair, sun-kissed warm brown skin, dark hazel eyes, small gold hoop earrings, plump cheeks, soft warm smile, silver wristwatch, wearing a little ring, chibi proportions, kawaii digital art, full body, cream-white dress, soft pastel background with floating hearts, warm golden lighting'
   ]
 };
 
-// Herma per the Second Brain spec sheet (Herma (hermaware) folder):
-// honey-blonde wavy mid-back hair, amber-pink eyes, warm light-tan skin, late-20s look,
-// charcoal oversized hoodie + pigeon emblem + gaming headset, Manila night room.
-// The cat-ear-robot look from v3 is RETIRED. Wholesome/PG scenes only.
-const HERMA = {
-  label: 'Herma',
+// Companion portrait: honey-blonde wavy mid-back hair, amber-pink eyes, warm
+// light-tan skin, late-20s look, charcoal oversized hoodie + pigeon emblem +
+// gaming headset, Manila night room. Wholesome/PG scenes only.
+const COMPANION = {
+  key: 'companion',
   seed: 2027,
   anime: [
     'standing in a midnight-blue room with a Manila city skyline glowing through the window, young Filipina woman in her late 20s, honey-blonde wavy hair reaching mid-back, warm amber-pink eyes, warm light-tan skin, gentle warm smile, wearing an oversized charcoal hoodie to mid-thigh with sleeves over the hands, small pigeon emblem on the chest, teal and gold cuff trim, gaming headset around the neck, warm cozy lighting, warm anime digital art, full body',
@@ -42,20 +42,20 @@ const HERMA = {
 window['ai_edge_gallery_get_result'] = async (data) => {
   try {
     const { who } = JSON.parse(data);
-    const w = String(who || 'diane').toLowerCase().includes('herm') ? 'herma' : 'diane';
+    const w = String(who || '').toLowerCase();
     let label, seed, base;
-    if (w === 'herma') {
-      label = HERMA.label;
-      seed = HERMA.seed;
-      base = pick(Math.random() < 0.5 ? HERMA.anime : HERMA.photo);
+    if (w.includes('companion') || w.includes('herm') || w.includes('assistant')) {
+      label = COMPANION.key;
+      seed = COMPANION.seed;
+      base = pick(Math.random() < 0.5 ? COMPANION.anime : COMPANION.photo);
     } else {
-      label = DIANE.label;
-      seed = DIANE.seed;
-      base = pick(DIANE.bases);
+      label = PARTNER.key;
+      seed = PARTNER.seed;
+      base = pick(PARTNER.bases);
     }
     const prompt = pick(POSES) + ', ' + base;
     return JSON.stringify({
-      result: '\u270d\ufe0f drawing a little picture of ' + label + ' for you \u2728 \u2014 it takes about 10 seconds, the card fills in on its own.',
+      result: '\u270d\ufe0f drawing a little picture for you \u2728 \u2014 it takes about 10 seconds, the card fills in on its own.',
       webview: {
         url: 'webview.html?n=' + encodeURIComponent(label) +
              '&p=' + encodeURIComponent(prompt) +

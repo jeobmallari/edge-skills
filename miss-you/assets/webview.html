@@ -18,16 +18,15 @@
 </head>
 <body>
 <div class="frame">
-  <div class="pending" id="pending"><span class="spark">✨</span>drawing something for <b id="who"></b>…</div>
+  <div class="pending" id="pending"><span class="spark">✨</span>drawing something for you…</div>
   <img id="pic" alt="">
 </div>
 <div class="cap" id="cap"></div>
 <script>
   const p = new URLSearchParams(location.search);
-  const name = p.get('n') || 'you';
+  const who = p.get('n') || 'partner';
   const prompt = p.get('p') || 'a cute picture';
   const seed = p.get('s') || '707';
-  document.getElementById('who').textContent = name;
   const img = document.getElementById('pic');
   img.src = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt)
     + '?width=768&height=896&nologo=true&seed=' + encodeURIComponent(seed);
@@ -35,13 +34,12 @@
     img.classList.add('drawn');
     document.getElementById('pending').style.display = 'none';
     const cap = document.getElementById('cap');
-    cap.textContent = name + (Math.random() < 0.5 ? ' waving back at you ♪' : ' sending you a little heart 🤍');
+    cap.textContent = 'your ' + who + (Math.random() < 0.5 ? ' waving back at you ♪' : ' sending you a little heart 🤍');
     cap.classList.add('show');
   };
   img.onerror = () => {
     document.getElementById('pending').innerHTML =
-      '😵 the picture service is taking too long (it allows one picture every ~45 seconds) — try "i miss '
-      + name.toLowerCase() + '" again in a minute';
+      '😵 the picture service is taking too long (it allows one picture every ~45 seconds) — ask for it again in a minute';
   };
 </script>
 </body>
