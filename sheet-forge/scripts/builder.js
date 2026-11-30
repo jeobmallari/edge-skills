@@ -1,5 +1,7 @@
 /* sheet-forge shared builder — used by scripts/index.html and assets/sheet-card.html.
-   Requires the XLSX global (SheetJS). Pure functions, no DOM. */
+   Requires the XLSX global (SheetJS). Pure functions, no DOM.
+   sheetForgeApplyStyle needs the JSZip global; without it the workbook ships
+   unstyled (styling is a progressive enhancement, never a blocker). */
 'use strict';
 
 // Recover document text from whatever shape the model sent. Small models
@@ -24,6 +26,7 @@ function sheetForgeParse(text) {
   var current = null;
   var title = '';
   var unknown = 0;
+  var tagged = 0;
 
   function sanitizeSheetName(s) {
     var n = String(s).replace(/[\\/:*?[\]]/g, '-').trim().slice(0, 31);
@@ -41,7 +44,6 @@ function sheetForgeParse(text) {
   }
 
   var lines = String(text).split(/\r?\n/);
-  var tagged = 0;
   for (var li = 0; li < lines.length; li++) {
     var line = lines[li].trim();
     if (!line || line.charAt(0) === '#') continue;
@@ -55,12 +57,12 @@ function sheetForgeParse(text) {
       if (kind === 'TITLE') { if (!title) title = body; continue; }
       if (kind === 'SHEET') { current = ensureSheet(body); continue; }
       if (!current) current = ensureSheet('Sheet1');
-      if (kind === 'H') current.rows.push([body]);
-      else current.rows.push(body.split('|').map(function (c) { return c.trim(); }));
+      if (kind === 'H') current.rows.push({ type: 'H', cells: [body] });
+      else current.rows.push({ type: 'ROW', cells: body.split('|').map(function (c) { return c.trim(); }) });
     } else {
       unknown++;
       if (!current) current = ensureSheet('Sheet1');
-      current.rows.push([line]);
+      current.rows.push({ type: 'ROW', cells: [line] });
     }
   }
   return { title: title, sheets: sheets, unknown: unknown, tagged: tagged };
@@ -68,12 +70,18 @@ function sheetForgeParse(text) {
 
 function sheetForgeBuild(parsed) {
   var wb = XLSX.utils.book_new();
+  var styles = [];
   if (parsed.title) { wb.Workbook = { WBOpts: { title: parsed.title } }; }
   for (var si = 0; si < parsed.sheets.length; si++) {
     var s = parsed.sheets[si];
     var aoa = [];
-    if (si === 0 && parsed.title) { aoa.push([parsed.title]); aoa.push([]); }
-    for (var ri = 0; ri < s.rows.length; ri++) aoa.push(s.rows[ri]);
+    var plan = { titleRow: 0, hRows: [] };
+    if (si === 0 && parsed.title) { aoa.push([parsed.title]); aoa.push([]); plan.titleRow = 1; }
+    for (var ri = 0; ri < s.rows.length; ri++) {
+      var r = s.rows[ri];
+      aoa.push(r.type === 'H' ? [r.cells[0]] : r.cells);
+      if (r.type === 'H') plan.hRows.push(aoa.length); // 1-based row number in the sheet
+    }
     if (!aoa.length) aoa.push([s.name]);
     var ws = XLSX.utils.aoa_to_sheet(aoa);
     var maxc = 1;
@@ -87,16 +95,83 @@ function sheetForgeBuild(parsed) {
     ws['!cols'] = widths;
     if (si === 0 && parsed.title) ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: maxc - 1 } }];
     XLSX.utils.book_append_sheet(wb, ws, s.name);
+    styles.push(plan);
   }
-  return wb;
+  return { wb: wb, styles: styles };
 }
 
 function sheetForgeSlugify(s) {
   return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 }
 
+function sheetForgeB64(bytes) {
+  var bin = '';
+  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function sheetForgeB64Url(bytes) {
+  return sheetForgeB64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// SheetJS CE cannot write per-cell styles (Pro-only). Inject a minimal
+// styles.xml + cell s-attributes by operating on the xlsx zip directly:
+//   s=1 -> title font (bold, 14pt)      s=2 -> section font (bold, 12pt) + light fill
+// Refuses to touch the zip if the baseline markers are missing (CE version
+// drift) — the unstyled file ships instead of a possibly-corrupt one.
+function sheetForgeApplyStyle(array, stylePlan) {
+  if (typeof JSZip === 'undefined') return Promise.resolve(null);
+  function styleRow(xml, rowNum, sAttr) {
+    var re = new RegExp('(<row r="' + rowNum + '"[^>]*>)([\\s\\S]*?)(</row>)');
+    var m = xml.match(re);
+    if (!m) return xml;
+    var cells = m[2].replace(/<c r="[A-Z]{1,3}\d+"/g, function (tag) {
+      return '<c s="' + sAttr + '" ' + tag.slice(3);
+    });
+    return xml.replace(re, m[1] + cells + m[3]);
+  }
+  return JSZip.loadAsync(array).then(function (zip) {
+    var steps = [];
+    steps.push(zip.file('xl/styles.xml').async('string').then(function (xml) {
+      if (xml.indexOf('<fonts count="1">') < 0 ||
+          xml.indexOf('<fills count="2">') < 0 ||
+          xml.indexOf('<cellXfs count="1">') < 0) {
+        throw new Error('unexpected styles.xml baseline');
+      }
+      var titleFont = '<font><b/><sz val="14"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>';
+      var headFont = '<font><b/><sz val="12"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>';
+      var headFill = '<fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill>';
+      var titleXf = '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>';
+      var headXf = '<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>';
+      xml = xml.replace('<fonts count="1">', '<fonts count="3">').replace('</fonts>', titleFont + headFont + '</fonts>');
+      xml = xml.replace('<fills count="2">', '<fills count="3">').replace('</fills>', headFill + '</fills>');
+      xml = xml.replace('<cellXfs count="1">', '<cellXfs count="3">').replace('</cellXfs>', titleXf + headXf + '</cellXfs>');
+      zip.file('xl/styles.xml', xml);
+    }));
+    for (var i = 0; i < stylePlan.length; i++) {
+      (function (idx) {
+        var plan = stylePlan[idx];
+        steps.push(zip.file('xl/worksheets/sheet' + (idx + 1) + '.xml').async('string').then(function (xml) {
+          if (plan.titleRow) xml = styleRow(xml, plan.titleRow, '1');
+          for (var k = 0; k < plan.hRows.length; k++) xml = styleRow(xml, plan.hRows[k], '2');
+          zip.file('xl/worksheets/sheet' + (idx + 1) + '.xml', xml);
+        }));
+      })(i);
+    }
+    return Promise.all(steps).then(function () {
+      return zip.generateAsync({ type: 'array', compression: 'DEFLATE' });
+    });
+  }).catch(function (e) {
+    console.warn('sheet-forge: styling failed, shipping unstyled workbook (' + e.message + ')');
+    return null;
+  });
+}
+
 if (typeof window !== 'undefined') {
   window.sheetForgeParse = sheetForgeParse;
   window.sheetForgeBuild = sheetForgeBuild;
   window.sheetForgeSlugify = sheetForgeSlugify;
+  window.sheetForgeB64 = sheetForgeB64;
+  window.sheetForgeB64Url = sheetForgeB64Url;
+  window.sheetForgeApplyStyle = sheetForgeApplyStyle;
 }

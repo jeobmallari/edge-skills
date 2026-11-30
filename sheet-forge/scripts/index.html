@@ -3,17 +3,12 @@
 <head>
 <meta charset="utf-8">
 <script src="sheetjs.full.min.js"></script>
+<script src="jszip.min.js"></script>
 <script src="builder.js"></script>
 </head>
 <body>
 <script>
 'use strict';
-
-function sheetForgeB64Url(bytes) {
-  var bin = '';
-  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
 
 async function sheetForgeGzipB64Url(text) {
   try {
@@ -80,11 +75,13 @@ window['ai_edge_gallery_get_result'] = async function (data, secret) {
       console.error('sheet-forge: no parseable lines');
       return JSON.stringify({ error: 'The document text had no usable lines. Please write the document as TITLE / SHEET / H / ROW lines and try again.' });
     }
-    var wb = sheetForgeBuild(parsed);
-    var b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }); // throws if unbuildable
+    var built = sheetForgeBuild(parsed);
+    var plainArr = XLSX.write(built.wb, { type: 'array', bookType: 'xlsx' }); // throws if unbuildable
     var sheetNames = parsed.sheets.map(function (s) { return s.name; }).join(', ');
     var title = parsed.title || 'Spreadsheet';
     var fname = (sheetForgeSlugify(parsed.title) || 'document') + '.xlsx';
+    var styledArr = await sheetForgeApplyStyle(plainArr, built.styles); // null -> unstyled fallback
+    var b64 = sheetForgeB64(styledArr || plainArr);
     var rel = await relayUpload(b64, fname); // null when the relay is unreachable
 
     // --- 3. card payload: compressed source text only (never file bytes in a URL) ---

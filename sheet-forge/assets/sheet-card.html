@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="../scripts/sheetjs.full.min.js"></script>
+<script src="../scripts/jszip.min.js"></script>
 <script src="../scripts/builder.js"></script>
 <script src="../scripts/qrcode.js"></script>
 <style>
@@ -39,6 +40,9 @@
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { border: 1px solid #d7dee8; padding: 4px 7px; text-align: left; vertical-align: top; }
   th { background: #f2f5f9; color: #3d4a5c; }
+  .row-title td { font-weight: 700; font-size: 13px; }
+  .row-h td { font-weight: 700; background: #ddebf7; }
+  @media (prefers-color-scheme: dark) { .row-h td { background: #1d2a3d; } }
   .preview-note { font-size: 11px; color: #68758a; margin-top: 6px; }
   .help { font-size: 11px; color: #68758a; margin: 8px 0 0; line-height: 1.45; }
   .error-box { border: 1px solid #e2a3a3; background: #fdecec; color: #8c2f2f; border-radius: 8px; padding: 10px; font-size: 12px; }
@@ -78,11 +82,13 @@
     document.getElementById('preview').innerHTML = '<div class="error-box">' + msg + '</div>';
   }
 
-  function finish(text) {
+  async function finish(text) {
     var parsed = sheetForgeParse(text);
     if (!parsed.sheets.length) { fail('The document text had no usable lines. Please run the skill again.'); return; }
-    var wb = sheetForgeBuild(parsed);
-    var b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+    var built = sheetForgeBuild(parsed);
+    var plainArr = XLSX.write(built.wb, { type: 'array', bookType: 'xlsx' });
+    var styledArr = await sheetForgeApplyStyle(plainArr, built.styles);
+    var b64 = sheetForgeB64(styledArr || plainArr);
 
     var meta = 'Built on-device';
     var kb = Math.round(b64.length * 3 / 4 / 1024); if (kb < 1) kb = 1;
@@ -98,23 +104,37 @@
       chips.appendChild(c);
     }
 
-    var first = wb.Sheets[parsed.sheets[0].name];
-    var aoa = XLSX.utils.sheet_to_json(first, { header: 1, raw: false, defval: '' });
+    // preview straight from the parsed structure (WYSIWYG: title bold,
+    // section rows filled — matching the in-file styling)
+    var s0 = parsed.sheets[0];
+    var maxc = 1;
+    for (var ri2 = 0; ri2 < s0.rows.length; ri2++) if (s0.rows[ri2].cells.length > maxc) maxc = s0.rows[ri2].cells.length;
     var MAX = 200;
-    var shown = aoa.slice(0, MAX);
-    var html = '<div class="table-wrap"><table><tbody>';
-    for (var r = 0; r < shown.length; r++) {
-      html += '<tr>';
-      var row = shown[r];
-      for (var c2 = 0; c2 < row.length; c2++) {
-        var v = String(row[c2]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        html += '<td>' + (v === '' ? ' ' : v) + '</td>';
+    var emitted = 0;
+    var totalRows = s0.rows.length + (parsed.title ? 1 : 0);
+    var body = '';
+    function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function put(cells, cls, colspanAll) {
+      if (emitted >= MAX) return;
+      emitted++;
+      var rh = '<tr' + (cls ? ' class="' + cls + '"' : '') + '>';
+      if (colspanAll) {
+        rh += '<td colspan="' + maxc + '">' + (esc(cells[0]) === '' ? ' ' : esc(cells[0])) + '</td>';
+      } else {
+        for (var c2 = 0; c2 < maxc; c2++) rh += '<td>' + (esc(cells[c2]) === '' ? ' ' : esc(cells[c2])) + '</td>';
       }
-      html += '</tr>';
+      rh += '</tr>';
+      body += rh;
     }
-    html += '</tbody></table></div>';
-    if (aoa.length > MAX) html += '<p class="preview-note">Showing the first ' + MAX + ' of ' + aoa.length + ' rows — the full data is in the file.</p>';
-    html += '<p class="preview-note">Preview: first sheet (' + parsed.sheets[0].name + ')</p>';
+    if (parsed.title) put([parsed.title], 'row-title', true);
+    for (var ri3 = 0; ri3 < s0.rows.length; ri3++) {
+      var rw = s0.rows[ri3];
+      if (rw.type === 'H') put(rw.cells, 'row-h', true);
+      else put(rw.cells, null, false);
+    }
+    var html = '<div class="table-wrap"><table><tbody>' + body + '</tbody></table></div>';
+    if (totalRows > MAX) html += '<p class="preview-note">Showing the first ' + MAX + ' of ' + totalRows + ' rows — the full data is in the file.</p>';
+    html += '<p class="preview-note">Preview: first sheet (' + s0.name + ')</p>';
     document.getElementById('preview').innerHTML = html;
 
     var codebox = document.getElementById('codebox');
@@ -176,7 +196,10 @@
   if (!z) { fail('No document text was attached to this card. Please run the skill again.'); return; }
 
   if (z.charAt(0) === '0') {
-    finish(z.slice(1)); // raw text fallback (entry pre-encoded it)
+    finish(z.slice(1)).catch(function (e) {
+      console.error(e);
+      fail('The document text could not be processed. Please run the skill again.');
+    }); // raw text fallback (entry pre-encoded it)
     return;
   }
 
@@ -191,7 +214,7 @@
       var ds = new DecompressionStream('gzip');
       var stream = new Blob([bytes]).stream().pipeThrough(ds);
       var text = await new Response(stream).text();
-      finish(text);
+      await finish(text);
     } catch (e) {
       console.error('card decompress failed: ' + (e && e.message));
       fail('The document text could not be decoded. Please run the skill again.');
