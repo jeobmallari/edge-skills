@@ -14,6 +14,9 @@
   .rel { background: #12351f; color: #7ef29f; border: 1px solid #2e7d4f; }
   .fin { background: #2a2f3a; color: #aab6cc; border: 1px solid #444d60; }
   .meta { font-size: 12px; color: #b8c6e0; margin-top: 10px; line-height: 1.6; }
+  .timing { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08); font-size: 12px; color: #b8c6e0; line-height: 1.7; }
+  .timing-h { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: #6c7a95; text-transform: uppercase; margin-bottom: 4px; }
+  .timing .t { color: #7ef29f; font-weight: 600; }
   .foot { font-size: 10px; color: #6c7a95; margin-top: 12px; }
 </style>
 </head>
@@ -21,6 +24,16 @@
 <div id="app">Loading…</div>
 <script>
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  function ago(iso) {
+    if (!iso) return '';
+    const then = new Date(iso).getTime();
+    if (isNaN(then)) return '';
+    const s = Math.max(0, Math.floor((Date.now() - then) / 1000));
+    if (s < 3600) return Math.max(1, Math.floor(s / 60)) + 'm ago';
+    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+    if (s < 86400 * 45) return Math.floor(s / 86400) + 'd ago';
+    return new Date(then).toISOString().slice(0, 10);
+  }
   const raw = new URLSearchParams(location.search).get('d');
   const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), c => c.charCodeAt(0))));
   const badge = d.status === 'RELEASING'
@@ -28,6 +41,14 @@
     : '<span class="badge fin">' + esc((d.status || 'UNKNOWN').toUpperCase()) + '</span>';
   const startTxt = d.start ? 'Started ' + esc(d.start) : '';
   const chTxt = d.chapters ? d.chapters + ' chapters out' : 'chapter count not tracked yet';
+  let timingHtml = '';
+  if (Array.isArray(d.timing) && d.timing.length && d.timing[0] && d.timing[0].t) {
+    const rows = d.timing.map(c => {
+      const label = (c.vol != null ? 'Vol. ' + c.vol + ' ' : '') + 'Ch. ' + c.ch + (c.lang ? ' [' + c.lang + ']' : '');
+      return '<div>' + esc(label) + ' — <span class="t">' + esc(ago(c.t)) + '</span></div>';
+    }).join('');
+    timingHtml = '<div class="timing"><div class="timing-h">Latest chapters</div>' + rows + '</div>';
+  }
   document.getElementById('app').innerHTML =
     '<div class="top">' +
     (d.cover ? '<img src="' + esc(d.cover) + '" alt="">' : '') +
@@ -35,8 +56,9 @@
     (d.alt ? '<div class="alt">' + esc(d.alt) + '</div>' : '') +
     '<div>' + badge + '</div>' +
     '<div class="meta">' + startTxt + (startTxt ? '<br>' : '') + chTxt + '</div>' +
+    timingHtml +
     '</div></div>' +
-    '<div class="foot">AniList data · per-chapter timing (MangaDex) lands in v2</div>';
+    '<div class="foot">AniList status · per-chapter timing via the lab MangaDex proxy</div>';
 </script>
 </body>
 </html>

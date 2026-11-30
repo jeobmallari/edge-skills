@@ -3,6 +3,17 @@
 <head><meta charset="utf-8"></head>
 <body>
 <script>
+function fmtAgo(iso) {
+  if (!iso) return '';
+  const then = new Date(iso).getTime();
+  if (isNaN(then)) return '';
+  const s = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (s < 3600) return Math.max(1, Math.floor(s / 60)) + 'm ago';
+  if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+  if (s < 86400 * 45) return Math.floor(s / 86400) + 'd ago';
+  return new Date(then).toISOString().slice(0, 10);
+}
+
 window['ai_edge_gallery_get_result'] = async (data) => {
   try {
     const { series } = JSON.parse(data);
@@ -24,20 +35,53 @@ window['ai_edge_gallery_get_result'] = async (data) => {
       return t.startsWith(q.toLowerCase());
     }) || list[0];
 
+    // Per-chapter timing: MangaDex via the lab proxy (mdx.hetsulab.tech).
+    // Direct webview fetches are CORS-walled by MangaDex; the proxy is not.
+    let timing = null;
+    try {
+      const ms = await (await fetch('https://mdx.hetsulab.tech/search?q=' + encodeURIComponent(q) + '&limit=5')).json();
+      const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9 ]/g, '');
+      const nq = norm(q);
+      let best = null, bestScore = 0;
+      for (const m of ms.data || []) {
+        const titles = Object.values((m.attributes && m.attributes.title) || {});
+        for (const t of titles) {
+          const nt = norm(t);
+          const score = nt === nq ? 3 : nt.startsWith(nq) ? 2 : (nq && nt.includes(nq) ? 1 : 0);
+          if (score > bestScore) { best = m; bestScore = score; }
+        }
+      }
+      if (best && bestScore >= 2) {
+        const feed = await (await fetch('https://mdx.hetsulab.tech/manga/' + best.id + '/feed?limit=5')).json();
+        timing = (feed.data || []).slice(0, 5).map(c => {
+          const a = c.attributes || {};
+          return { vol: a.volume, ch: a.chapter, t: a.publishAt || null, lang: a.translatedLanguage || null };
+        });
+        if (!timing.length) timing = null;
+      }
+    } catch (e) {
+      console.error('mdx timing failed:', e);
+    }
+
     const payload = {
       title: pick.title.english || pick.title.romaji || q,
       alt: pick.title.english ? pick.title.romaji : null,
       status: pick.status,
       chapters: pick.chapters,
       start: pick.startDate ? (pick.startDate.year + (pick.startDate.month ? '-' + String(pick.startDate.month).padStart(2, '0') : '')) : null,
-      cover: pick.coverImage ? pick.coverImage.large : null
+      cover: pick.coverImage ? pick.coverImage.large : null,
+      timing: timing
     };
     const b64 = btoa(String.fromCharCode.apply(null, new TextEncoder().encode(JSON.stringify(payload))));
     const statusTxt = payload.status === 'RELEASING' ? 'still releasing'
       : payload.status === 'FINISHED' ? 'finished' : (payload.status || 'status unknown');
     const chTxt = payload.chapters ? payload.chapters + ' chapters out so far' : 'chapter count not tracked yet';
+    let extra = '';
+    if (timing && timing[0] && timing[0].t) {
+      extra = ' Latest chapter posted ' + fmtAgo(timing[0].t) + '.';
+    }
     return JSON.stringify({
-      result: payload.title + ' is ' + statusTxt + ' (' + chTxt + ').' + (payload.start ? ' Started ' + payload.start + '.' : ''),
+      result: payload.title + ' is ' + statusTxt + ' (' + chTxt + ').' + (payload.start ? ' Started ' + payload.start + '.' : '') + extra,
       webview: { url: 'webview.html?d=' + b64, aspectRatio: 1.5 }
     });
   } catch (e) {
