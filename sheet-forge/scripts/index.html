@@ -26,6 +26,35 @@ async function sheetForgeGzipB64Url(text) {
   }
 }
 
+var RELAY = 'https://drop.hetsulab.tech';
+
+// Upload the built workbook to the relay. Returns a https download URL, or
+// null when the relay is unreachable — the card then falls back to the
+// copy-code loop instead of failing the whole run.
+async function relayUpload(b64, name) {
+  try {
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var r = await fetch(RELAY, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': name },
+      body: bytes
+    });
+    if (!r.ok) {
+      console.error('sheet-forge: relay upload failed (HTTP ' + r.status + ')');
+      return null;
+    }
+    var j = await r.json();
+    if (j && j.url) return j.url;
+    console.error('sheet-forge: relay returned no url');
+    return null;
+  } catch (e) {
+    console.error('sheet-forge: relay unreachable (' + (e && e.message ? e.message : e) + ')');
+    return null;
+  }
+}
+
 window['ai_edge_gallery_get_result'] = async function (data, secret) {
   try {
     // --- 1. defensive payload parse (E2B may send raw text, not JSON) ---
@@ -52,10 +81,11 @@ window['ai_edge_gallery_get_result'] = async function (data, secret) {
       return JSON.stringify({ error: 'The document text had no usable lines. Please write the document as TITLE / SHEET / H / ROW lines and try again.' });
     }
     var wb = sheetForgeBuild(parsed);
-    XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }); // throws if unbuildable
+    var b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }); // throws if unbuildable
     var sheetNames = parsed.sheets.map(function (s) { return s.name; }).join(', ');
     var title = parsed.title || 'Spreadsheet';
     var fname = (sheetForgeSlugify(parsed.title) || 'document') + '.xlsx';
+    var rel = await relayUpload(b64, fname); // null when the relay is unreachable
 
     // --- 3. card payload: compressed source text only (never file bytes in a URL) ---
     var z;
@@ -66,9 +96,12 @@ window['ai_edge_gallery_get_result'] = async function (data, secret) {
       console.error('sheet-forge: text too long and no CompressionStream available');
       return JSON.stringify({ error: 'The document text is too long for one card. Please split the document in two and run the skill again.' });
     }
-    var cardUrl = 'sheet-card.html?' + z + '&n=' + encodeURIComponent(title) + '&f=' + encodeURIComponent(fname) + '&x=' + parsed.unknown;
+    var cardUrl = 'sheet-card.html?' + z + '&n=' + encodeURIComponent(title) + '&f=' + encodeURIComponent(fname) + '&x=' + parsed.unknown + (rel ? '&u=' + encodeURIComponent(rel) : '');
+    var tail = rel
+      ? 'The card below has the full program and a download button.'
+      : 'The card below has the full program and a copy button for the file code (the file relay was unreachable this run).';
     return JSON.stringify({
-      result: 'Workbook ready: "' + title + '" — ' + parsed.sheets.length + ' sheet(s): ' + sheetNames + '. The card below has the full program and a copy button for the file code.',
+      result: 'Workbook ready: "' + title + '" — ' + parsed.sheets.length + ' sheet(s): ' + sheetNames + '. ' + tail,
       webview: { url: cardUrl, aspectRatio: 1.8 }
     });
   } catch (err) {

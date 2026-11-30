@@ -47,18 +47,21 @@
   <p class="muted" id="meta">Built on-device</p>
   <div class="chips" id="chips"></div>
   <div class="btn-row">
-    <button id="copy-btn" class="btn btn-primary">Copy file code</button>
+    <a id="dl-btn" class="btn btn-primary" style="display: none" href="#">Download .xlsx</a>
+    <button id="copy-btn" class="btn btn-ghost">Copy file code</button>
     <button id="show-btn" class="btn btn-ghost">Show code</button>
     <p class="copied" id="copied"></p>
   </div>
   <textarea id="codebox" class="codebox" readonly></textarea>
   <div id="preview"></div>
-  <p class="help">Built on-device. To get the .xlsx file: tap <b>Copy file code</b>, then paste the code into a chat with your Hermes on Discord — the real Excel file comes back as an attachment.</p>
+  <p class="help" id="help-dl" style="display: none">Tap <b>Download .xlsx</b> and the file saves straight to your phone. The copy-code button is the fallback if the link ever goes stale — files stay on the relay for 7 days.</p>
+  <p class="help" id="help-copy">Built on-device. To get the .xlsx file: tap <b>Copy file code</b>, then paste the code into a chat with your Hermes on Discord — the real Excel file comes back as an attachment.</p>
 <script>
 'use strict';
 (function () {
   var q = new URLSearchParams(location.search);
   var z = q.get('z') || '';
+  var u = q.get('u') || '';
   var title = q.get('n') || 'Spreadsheet';
   var fname = q.get('f') || 'document.xlsx';
   var unknown = Number(q.get('x') || '0');
@@ -111,6 +114,17 @@
     var copyBtn = document.getElementById('copy-btn');
     var showBtn = document.getElementById('show-btn');
     var copied = document.getElementById('copied');
+    var dl = document.getElementById('dl-btn');
+    if (u) {
+      dl.href = u;
+      dl.setAttribute('download', fname);
+      dl.style.display = 'inline-block';
+      document.getElementById('help-dl').style.display = '';
+      document.getElementById('help-copy').style.display = 'none';
+    } else {
+      copyBtn.classList.remove('btn-ghost');
+      copyBtn.classList.add('btn-primary');
+    }
     codebox.value = b64;
     copyBtn.addEventListener('click', function () {
       function done() { copied.textContent = 'Copied! Paste it into the Discord chat.'; codebox.style.display = 'block'; codebox.select(); }
